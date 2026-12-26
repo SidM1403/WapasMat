@@ -23,3 +23,13 @@ Tracks AI assistance used during WapasMat development.
   - Ran `pnpm db:seed` (`agents`: 1, `brand_configs`: 10) and `GET /api/health` (`200 {"ok":true,"db":"ok","version":"0.1.0"}`).
   - Verified `LLM_MODEL=gemini-3.1-flash-lite` via REST `generateContent` (`200`, `589ms`; required IPv4-first DNS on Windows).
   - Ran `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm build`.
+
+## 2026-12-26 — CI Failure Audit & Hygiene Fixes
+- **Tool/Model:** Antigravity agent (Gemini)
+- **Work done:**
+  - Ran temporary `.env.local` leak-check script against tracked files and `git log -p --all` (0 matches; deleted script afterward).
+  - Downloaded `gitleaks 8.30.1` outside the repo and scanned full git history with `--redact` (17 `generic-api-key` findings: 8 in tracked `.next/` build artifacts, 1 fake test value in `tests/unit/env.test.ts`, 8 ephemeral probe `Idempotency-Key` UUIDs in `docs/tms-fixtures/apprunner-calls.json`; 0 real `.env.local` secrets).
+  - Audited `git ls-files` (found 238 tracked files under `.next/`; 0 in `node_modules/`, `data/pack/`, or non-example `.env*`).
+  - Updated `.gitignore` with `.next/`, `out/`, `coverage/`, `*.tsbuildinfo` and added `"packageManager": "pnpm@10.25.0"` to `package.json`.
+  - Added `.gitleaks.toml` (`[extend] useDefault = true`) allowlisting only `tests/unit/env.test.ts` and `docs/tms-fixtures/*.json`.
+- **Verification:** Ran `pnpm typecheck`, `pnpm lint`, `pnpm test` (`3` files, `11/11` tests passing) without committing or pushing.

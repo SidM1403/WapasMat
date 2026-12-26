@@ -1,0 +1,11 @@
+title = "WapasMat Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allowlist synthetic env unit test and redacted TMS fixture logs"
+paths = [
+  '''^tests/unit/env\.test\.ts$''',
+  '''^docs/tms-fixtures/[^/]+\.json$''',
+]
