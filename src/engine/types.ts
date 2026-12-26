@@ -129,6 +129,7 @@ export interface ClassifyInput {
   reason_code: string;
   state: ConversationStateName;
   last_question: string | null;
+  customer_name?: string | null;
 }
 
 export interface EngineContext {

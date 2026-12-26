@@ -330,6 +330,7 @@ export async function handleTurn(
       reason_code: ctx.shipment.reason_code,
       state: prevState.state,
       last_question: prevState.last_question,
+      customer_name: ctx.shipment.customer_name,
     });
     if (llmInterp.intent !== "unclear" && llmInterp.confidence >= 0.6) {
       interp = llmInterp;

@@ -20,23 +20,31 @@ describe("SQL parameter serialization regression (no raw Date objects)", () => {
     const migDb = drizzle(pg, { schema });
     await migrate(migDb, { migrationsFolder: "./drizzle" });
 
-    // Wrap pg.query after migrations so every runtime query param is inspected.
-    const originalQuery = pg.query.bind(pg);
-    const instrumentedPg = new Proxy(pg, {
-      get(target, prop, receiver) {
-        if (prop === "query") {
-          return (queryText: string, params?: unknown[]) => {
-            if (Array.isArray(params)) {
-              capturedQueries.push({ sql: queryText, params: [...params] });
-            }
-            return originalQuery(queryText, params);
-          };
+    // Wrap pg.query and pg.transaction(tx.query) after migrations so every runtime query param is inspected.
+    type QueryFn = (queryText: string, params?: unknown[], ...rest: unknown[]) => Promise<unknown>;
+    const wrapQueryOwner = (owner: { query: QueryFn }) => {
+      const originalQuery = owner.query.bind(owner);
+      owner.query = (queryText, params, ...rest) => {
+        if (Array.isArray(params)) {
+          capturedQueries.push({ sql: queryText, params: [...params] });
         }
-        return Reflect.get(target, prop, receiver);
-      },
-    });
+        return originalQuery(queryText, params, ...rest);
+      };
+    };
 
-    db = drizzle(instrumentedPg, { schema }) as unknown as DbClient;
+    wrapQueryOwner(pg as unknown as { query: QueryFn });
+    const originalTransaction = pg.transaction.bind(pg);
+    (
+      pg as unknown as {
+        transaction: <T>(cb: (tx: unknown) => Promise<T>) => Promise<T>;
+      }
+    ).transaction = (cb) =>
+      originalTransaction(async (tx) => {
+        wrapQueryOwner(tx as unknown as { query: QueryFn });
+        return cb(tx);
+      });
+
+    db = drizzle(pg, { schema }) as unknown as DbClient;
   });
 
   afterEach(async () => {
@@ -101,7 +109,20 @@ describe("SQL parameter serialization regression (no raw Date objects)", () => {
     const blocked2 = await markTenantBlockedUntil(db, tenant!.id, 2, t1);
     expect(blocked1.getTime()).toBeGreaterThan(blocked2.getTime());
 
-    expect(capturedQueries.length).toBeGreaterThan(0);
+    expect(
+      capturedQueries.some(
+        (q) =>
+          q.sql.toLowerCase().includes('"conversations"') &&
+          q.sql.toLowerCase().includes("coalesce"),
+      ),
+    ).toBe(true);
+    expect(
+      capturedQueries.some(
+        (q) =>
+          q.sql.toLowerCase().includes('"tenants"') &&
+          q.sql.toLowerCase().includes("greatest"),
+      ),
+    ).toBe(true);
     for (const q of capturedQueries) {
       for (const param of q.params) {
         expect(param instanceof Date, `Raw Date found in params for SQL: ${q.sql}`).toBe(false);

@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createLlmClassifier } from "@/ai/llm";
 import type { DbClient } from "@/db/client";
 import * as schema from "@/db/schema";
 import {
@@ -39,9 +40,9 @@ vi.mock("@/server/env", () => ({
     GEMINI_API_KEY: "",
     APP_ENC_KEY: TEST_ENC_KEY,
     HASH_PEPPER: TEST_PEPPER,
-    SESSION_SECRET: "session-secret-0123456789",
-    CRON_SECRET: "cron-secret-0123456789",
-    WEBHOOK_SECRET: "webhook-secret-0123456789",
+    SESSION_SECRET: "test-session-dummy-value",
+    CRON_SECRET: "test-cron-dummy-value",
+    WEBHOOK_SECRET: "test-webhook-dummy-value",
     APP_URL: "http://localhost:3000",
     EVAL_HOOKS_ENABLED: mockState.evalEnabled,
     REMINDER_DELAY_MINUTES: 2,
@@ -309,5 +310,84 @@ describe("eval hooks & orchestrator integration (PGlite + FakeTmsClient)", () =>
     ).rejects.toBeInstanceOf(LeaseBusyError);
 
     expect(new TmsAuthError(401).status).toBe(401);
+  });
+
+  it("continues chat cleanly on rules when the LLM fails or hits 429 quota", async () => {
+    const fixedNow = () => new Date("2026-12-28T10:00:00+05:30");
+    seedNdrAndShipment(fake, "DLV_LLM_FAIL", "CUSTOMER_NOT_REACHABLE", "9300000004", "en");
+    const started = await startOrReuseEvalConversation(
+      {
+        db,
+        tms: fake,
+        now: fixedNow,
+        appEncKey: TEST_ENC_KEY,
+        hashPepper: TEST_PEPPER,
+        reminderDelayMinutes: 2,
+        escalateAfterMinutes: 4,
+      },
+      { awb: "DLV_LLM_FAIL", tmsApiKey: "tenant-key-llm-fail" },
+    );
+
+    const failingClassifier = createLlmClassifier({
+      db,
+      conversationId: started.conversation_id,
+      apiKey: "k",
+      model: "gemini-3.1-flash-lite",
+      client: {
+        generateContent: async () => {
+          throw Object.assign(new Error("Quota exceeded"), { status: 429 });
+        },
+      },
+    });
+
+    const t1 = await processConversationTurn(
+      {
+        db,
+        tms: fake,
+        now: fixedNow,
+        classify: failingClassifier,
+        appEncKey: TEST_ENC_KEY,
+        hashPepper: TEST_PEPPER,
+        reminderDelayMinutes: 2,
+        escalateAfterMinutes: 4,
+      },
+      { conversationId: started.conversation_id, text: "hmm maybe later" },
+    );
+    expect(t1.messages).toHaveLength(1);
+
+    const llmCallRows = await db.select().from(schema.llmCalls);
+    expect(llmCallRows).toHaveLength(1);
+    expect(llmCallRows[0]!.ok).toBe(false);
+
+    const t2 = await processConversationTurn(
+      {
+        db,
+        tms: fake,
+        now: fixedNow,
+        classify: failingClassifier,
+        appEncKey: TEST_ENC_KEY,
+        hashPepper: TEST_PEPPER,
+        reminderDelayMinutes: 2,
+        escalateAfterMinutes: 4,
+      },
+      { conversationId: started.conversation_id, text: "tomorrow morning" },
+    );
+    expect(t2.messages).toHaveLength(1);
+
+    const t3 = await processConversationTurn(
+      {
+        db,
+        tms: fake,
+        now: fixedNow,
+        classify: failingClassifier,
+        appEncKey: TEST_ENC_KEY,
+        hashPepper: TEST_PEPPER,
+        reminderDelayMinutes: 2,
+        escalateAfterMinutes: 4,
+      },
+      { conversationId: started.conversation_id, text: "Yes, confirm" },
+    );
+    expect(t3.messages).toHaveLength(1);
+    expect(fake.getStoredShipment("DLV_LLM_FAIL")!.status).toBe("REATTEMPT_SCHEDULED");
   });
 });

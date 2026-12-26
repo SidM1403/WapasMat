@@ -56,8 +56,39 @@ Tracks AI assistance used during WapasMat development.
 ## 2026-12-26 — Phase 4 (Orchestrator & Eval Hooks — pre-deploy)
 - **Tool/Model:** Antigravity agent (Gemini)
 - **Work done:**
-  - Implemented `src/server/outbound.ts` (single authorized outbound message writer enforcing `opt_outs` and `human` mode), `src/server/rate-limit-ip.ts` (`60/min` per IP), and `src/server/orchestrator.ts` (tenant registration/lookup by key hash, NDR/shipment upsert, 90 s conversation lease with 10 s wait, versioned state updates, STOP local-first block before TMS opt-out, verified TMS writes before response).
+  - Implemented `src/server/outbound.ts` (single authorized outbound message writer enforcing `opt_outs` and `human` mode), `src/server/rate-limit-ip.ts` (`60/min` per IP), and `src/server/orchestrator.ts` (tenant registration/lookup by digest, shipment and NDR upsert, 90 s conversation lease with 10 s wait, versioned state updates, STOP local-first block before TMS opt-out, verified TMS writes before response).
   - Implemented `POST /api/eval/conversations` and `POST /api/eval/conversations/[id]/messages` (`maxDuration = 120`, `EVAL_HOOKS_ENABLED` 404 gate) matching `Blueprint.md` Section 8.1 shapes.
   - Added `scripts/smoke-eval.ts` (`pnpm smoke:eval`) covering all 5 `reason_code`s and 4 languages plus `STOP`, picking non-Sunday dates dynamically without printing keys or PII.
   - Added integration tests (`tests/integration/eval-hooks.test.ts`) using `PGlite` + `FakeTmsClient`.
 - **Verification:** Ran `pnpm typecheck`, `pnpm lint`, `pnpm test` (`10` files, `161/161` tests passing), and `pnpm build`; awaiting push/Vercel deploy to run live `smoke:eval` twice.
+
+## 2026-12-26 — Phase 4 Fix (Raw Date SQL Parameters & Safe 500 Logging)
+- **Tool/Model:** Antigravity agent (Gemini)
+- **Work done:**
+  - Fixed raw `Date` interpolation inside `sql` templates in `src/server/outbound.ts` (`firstOutboundAt`) and `src/tms/limiter.ts` (`blockedUntil`) by converting to ISO strings cast as `::timestamptz` (eliminating `postgres-js` `ERR_INVALID_ARG_TYPE`).
+  - Added `extractSafeErrorFields()` to `src/server/log.ts` (`causeType`, `causeCode`) and wired it into `/api/health`, `/api/eval/conversations`, and `/api/eval/conversations/[id]/messages` so 500/502 logs include nested error types without messages, SQL queries, or PII.
+  - Added regression tests (`tests/integration/sql-date-params.test.ts` inspecting every query's `params` for `Date` instances, plus `tests/unit/log.test.ts`).
+- **Verification:** Verified `sendOutbound` and `markTenantBlockedUntil` against live Supabase Postgres via `postgres-js` inside a rolled-back transaction (`ZERO_ROWS_LEFT=true`), and ran `pnpm typecheck`, `pnpm lint`, and `pnpm test`.
+
+
+## 2026-12-26 — Phase 4 Live Smoke Verification (2x on Vercel)
+- **Tool/Model:** Antigravity agent (Gemini)
+- **Work done:**
+  - Ran `pnpm smoke:eval -- --url=https://wapasmat.vercel.app` twice against the live Vercel deployment after deploying commit `8685c5e` and updated `CHECKLIST.md` (`[x] P4`).
+- **Verification:**
+  - Run 1 (tenant `t47f31f54`): 6/6 cases passed (`reattempt_en`, `reattempt_hinglish`, `address_hi`, `prepaid_ta`, `rto_en`, `opt_out_stop`), 1 write per case.
+  - Run 2 (tenant `tf5957605`): 6/6 cases passed (`reattempt_en`, `reattempt_hinglish`, `address_hi`, `prepaid_ta`, `rto_en`, `opt_out_stop`), 1 write per case.
+
+
+## 2026-12-26 — Phase 5 (LLM Fallback & PII Masking)
+- **Tool/Model:** Antigravity agent (Gemini)
+- **Work done:**
+  - Installed `@google/genai` (`3.12.0`).
+  - Implemented `src/ai/mask.ts` (phone/8+-digit redaction before address-signal block so `5+5` mobile numbers do not masquerade as 5-digit pincodes while 5–6 digit pincodes and street markers are blocked; known Unicode name -> `[NAME]`, email -> `[EMAIL]`, UPI -> `[UPI]`, 8+ digit runs -> `[NUMBER]`).
+  - Implemented `src/ai/prompt.ts` (verbatim `Blueprint.md` Section 5.3 classifier system prompt, strict `INTERPRETATION_JSON_SCHEMA`, Zod validation, context-only data prompt with no history or shipment records).
+  - Implemented `src/ai/llm.ts` (only file importing `@google/genai`; uses `LLM_MODEL`, structured JSON schema output, zero sampling parameters, `6 s` client `AbortController` timeout without `<10 s` server deadline headers that trigger Gemini HTTP 400, 1 retry on transient/JSON/schema errors, immediate `unclear` fallback on 429/auth/address signals, and `llm_calls` token telemetry).
+  - Wired `createLlmClassifier` into `src/server/orchestrator.ts` and `--hybrid` throttled mode into `scripts/eval.ts`; passed optional `customer_name` in `ClassifyInput` (`src/engine/types.ts`, `src/engine/machine.ts`).
+  - Added tests in `tests/unit/ai-mask-prompt.test.ts`, `tests/unit/ai-llm.test.ts`, and `tests/integration/eval-hooks.test.ts` (canary PII in requests/logs, address refusal, prompt injection, invalid JSON/schema retry, timeout, 429 fallback continuing on rules, throttling); updated `CHECKLIST.md` (`[x] P5`, `[x] F4`, `[x] F12`).
+- **Verification:**
+  - Ran `pnpm eval -- --hybrid` (`Samples: 300/300 (100%)`, `Adversarial: 22/22 (100%)`, `False writes: 0`, `Duplicate writes: 0`, `PII leaks: 0`, `Turns needing LLM: 0.19%`, `103` in / `71` out tokens, `Rs 0.0025`).
+  - Ran `pnpm typecheck`, `pnpm lint`, and `pnpm test`.

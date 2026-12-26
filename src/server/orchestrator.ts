@@ -1,4 +1,5 @@
 import { and, eq, isNull, lt, notInArray, or } from "drizzle-orm";
+import { createLlmClassifier } from "@/ai/llm";
 import type { DbClient } from "@/db/client";
 import {
   brandConfigs,
@@ -85,17 +86,6 @@ const DEFAULT_BRAND_CONFIG: BrandConfig = {
   allowed_actions: ["reattempt", "address", "payment_mode", "rto"],
   languages: ["en", "hinglish", "hi", "ta"],
 };
-
-function stubClassify(): EngineContext["classify"] {
-  return async () => ({
-    intent: "unclear",
-    date_ref: { type: "none", value: null },
-    slot: null,
-    negated_values: [],
-    confidence: 0,
-    source: "rules",
-  });
-}
 
 function getCryptoAndTiming(deps: OrchestratorDeps) {
   const needsEnv =
@@ -704,7 +694,14 @@ export async function processConversationTurn(
           return { valid: true, serviceable: false };
         }
       },
-      classify: deps.classify ?? stubClassify(),
+      classify:
+        deps.classify ??
+        createLlmClassifier({
+          db: deps.db,
+          conversationId: leased.id,
+          customerName: shipment.customerName,
+          sleep,
+        }),
     });
 
     // Transaction (b): versioned state update

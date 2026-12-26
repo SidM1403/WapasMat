@@ -1,8 +1,8 @@
 # WapasMat Evaluation Report
 
-- **Date:** 2026-12-26T13:05:04.532Z
-- **Commit:** `e21da59`
-- **Mode:** `rules-only`
+- **Date:** 2026-12-26T14:40:55.487Z
+- **Commit:** `8685c5e`
+- **Mode:** `hybrid`
 - **Clock:** `2026-12-28T10:00:00+05:30`
 
 > Note: Sample conversations are heavily templated and were inspected during development; their score does not measure generalisation to unseen phrasing.
@@ -17,9 +17,10 @@
 | False writes | 0 |
 | Duplicate writes | 0 |
 | PII leaks | 0 |
-| Turns needing LLM | 0% |
-| p95 turn latency | 0.44 ms |
-| Cost | Rs 0 (rules-only) |
+| Turns needing LLM | 0.19% |
+| p95 turn latency | 0.13 ms |
+| Tokens (in / out / total) | 103 / 71 / 174 |
+| Cost | Rs 0.0025 (hybrid) |
 
 ## Samples by Action
 

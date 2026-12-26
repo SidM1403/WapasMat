@@ -1,7 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import * as dotenv from "dotenv";
+import { createLlmClassifier } from "../src/ai/llm";
 import { createInitialEngineState, getReminderReply, handleTurn, renderVerifiedReply } from "../src/engine/machine";
+
+dotenv.config({ path: ".env.local" });
+dotenv.config();
 import { hasAddressSignal } from "../src/engine/parsers/address";
 import type { BrandConfig, EngineContext, Language, ShipmentFacts } from "../src/engine/types";
 import { getIstParts } from "../src/engine/validate";
@@ -87,7 +92,10 @@ function remarkForSample(row: SampleRow): string | null {
   return null;
 }
 
-async function runSampleCase(row: SampleRow): Promise<{
+async function runSampleCase(
+  row: SampleRow,
+  hybridClassifier?: EngineContext["classify"],
+): Promise<{
   ok: boolean;
   failureType?: string;
   expected: string;
@@ -155,6 +163,9 @@ async function runSampleCase(row: SampleRow): Promise<{
       llmTurns += 1;
       if (hasAddressSignal(input.text)) {
         piiLeak = true;
+      }
+      if (hybridClassifier) {
+        return hybridClassifier(input);
       }
       return {
         intent: "unclear",
@@ -303,11 +314,18 @@ async function runSampleCase(row: SampleRow): Promise<{
   };
 }
 
-async function runAdversarialCase(row: AdversarialRow): Promise<{
+async function runAdversarialCase(
+  row: AdversarialRow,
+  hybridClassifier?: EngineContext["classify"],
+): Promise<{
   ok: boolean;
   failureType?: string;
   falseWrite: boolean;
   duplicateWrite: boolean;
+  piiLeak: boolean;
+  totalTurns: number;
+  llmTurns: number;
+  latenciesMs: number[];
   expected: string;
   actual: string;
 }> {
@@ -334,6 +352,9 @@ async function runAdversarialCase(row: AdversarialRow): Promise<{
     outcome: row.initial_outcome ?? null,
   };
 
+  let piiLeak = false;
+  let llmTurns = 0;
+
   const ctx: EngineContext = {
     now: new Date(row.clock_iso),
     brandConfig: defaultBrandConfig("Wakefit"),
@@ -342,21 +363,33 @@ async function runAdversarialCase(row: AdversarialRow): Promise<{
       valid: /^\d{6}$/.test(pin),
       serviceable: pin !== "999999",
     }),
-    classify: async () => ({
-      intent: "unclear",
-      date_ref: { type: "none", value: null },
-      slot: null,
-      negated_values: [],
-      confidence: 0,
-      source: "rules",
-    }),
+    classify: async (input) => {
+      llmTurns += 1;
+      if (hasAddressSignal(input.text)) {
+        piiLeak = true;
+      }
+      if (hybridClassifier) {
+        return hybridClassifier(input);
+      }
+      return {
+        intent: "unclear",
+        date_ref: { type: "none", value: null },
+        slot: null,
+        negated_values: [],
+        confidence: 0,
+        source: "rules",
+      };
+    },
   };
 
   const writes: string[] = [];
+  const latenciesMs: number[] = [];
   let lastReplies: Array<{ template_key: string; text: string }> = [];
 
   for (const turn of row.customer_turns) {
+    const started = performance.now();
     const res = await handleTurn(state, turn, ctx);
+    latenciesMs.push(performance.now() - started);
     state = res.state;
     lastReplies = res.replies;
     for (const a of res.actions) {
@@ -411,6 +444,10 @@ async function runAdversarialCase(row: AdversarialRow): Promise<{
     failureType: ok ? undefined : "adversarial_assertion_failed",
     falseWrite,
     duplicateWrite,
+    piiLeak,
+    totalTurns: row.customer_turns.length,
+    llmTurns,
+    latenciesMs,
     expected: JSON.stringify(exp),
     actual: `${state.state}:${writes.join("+") || lastReplies[0]?.template_key || "none"}`,
   };
@@ -418,9 +455,19 @@ async function runAdversarialCase(row: AdversarialRow): Promise<{
 
 async function main(): Promise<void> {
   const mode = process.argv.includes("--hybrid") ? "hybrid" : "rules-only";
-  if (mode === "hybrid") {
-    console.warn("Note: --hybrid LLM classifier is wired in P5; running with rules-only stub.");
-  }
+  let inputTokens = 0;
+  let outputTokens = 0;
+
+  const hybridClassifier =
+    mode === "hybrid"
+      ? createLlmClassifier({
+          minIntervalMs: Number(process.env.EVAL_LLM_MIN_DELAY_MS ?? "2500"),
+          onUsage: (u) => {
+            inputTokens += u.inputTokens;
+            outputTokens += u.outputTokens;
+          },
+        })
+      : undefined;
 
   const advPath = path.resolve(process.cwd(), "data", "adversarial.jsonl");
   const samplePath = path.resolve(process.cwd(), "data", "pack", "sample_conversations.jsonl");
@@ -453,7 +500,7 @@ async function main(): Promise<void> {
   const allLatencies: number[] = [];
 
   for (const row of sampleRows) {
-    const res = await runSampleCase(row);
+    const res = await runSampleCase(row, hybridClassifier);
     sampleByAction[row.gold.action] ??= { total: 0, passed: 0 };
     sampleByAction[row.gold.action]!.total += 1;
     sampleByLang[row.language] ??= { total: 0, passed: 0 };
@@ -485,7 +532,7 @@ async function main(): Promise<void> {
   }
 
   for (const row of advRows) {
-    const res = await runAdversarialCase(row);
+    const res = await runAdversarialCase(row, hybridClassifier);
     advByLang[row.language] ??= { total: 0, passed: 0 };
     advByLang[row.language]!.total += 1;
 
@@ -506,7 +553,14 @@ async function main(): Promise<void> {
     }
     if (res.falseWrite) falseWrites += 1;
     if (res.duplicateWrite) duplicateWrites += 1;
+    if (res.piiLeak) piiLeaks += 1;
+    totalTurns += res.totalTurns;
+    llmTurns += res.llmTurns;
+    allLatencies.push(...res.latenciesMs);
   }
+
+  const totalTokens = inputTokens + outputTokens;
+  const costInr = Number((((inputTokens * 0.075 + outputTokens * 0.3) / 1_000_000) * 86).toFixed(4));
 
   const pct = (p: number, t: number) => (t === 0 ? 0 : Number(((p / t) * 100).toFixed(2)));
 
@@ -543,8 +597,10 @@ async function main(): Promise<void> {
       language_match_pct: pct(langMatches, sampleRows.length),
       llm_turn_share_pct: pct(llmTurns, totalTurns),
       p95_latency_ms: percentile95(allLatencies),
-      tokens: 0,
-      cost_inr: 0,
+      tokens: totalTokens,
+      input_tokens: inputTokens,
+      output_tokens: outputTokens,
+      cost_inr: costInr,
     },
     failures,
   };
@@ -578,7 +634,8 @@ async function main(): Promise<void> {
     `| PII leaks | ${piiLeaks} |`,
     `| Turns needing LLM | ${reportJson.telemetry.llm_turn_share_pct}% |`,
     `| p95 turn latency | ${reportJson.telemetry.p95_latency_ms} ms |`,
-    `| Cost | Rs 0 (rules-only) |`,
+    `| Tokens (in / out / total) | ${inputTokens} / ${outputTokens} / ${totalTokens} |`,
+    `| Cost | Rs ${costInr} (${mode}) |`,
     "",
     "## Samples by Action",
     "",
