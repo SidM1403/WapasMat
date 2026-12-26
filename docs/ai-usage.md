@@ -33,3 +33,12 @@ Tracks AI assistance used during WapasMat development.
   - Updated `.gitignore` with `.next/`, `out/`, `coverage/`, `*.tsbuildinfo` and added `"packageManager": "pnpm@10.25.0"` to `package.json`.
   - Added `.gitleaks.toml` (`[extend] useDefault = true`) allowlisting only `tests/unit/env.test.ts` and `docs/tms-fixtures/*.json`.
 - **Verification:** Ran `pnpm typecheck`, `pnpm lint`, `pnpm test` (`3` files, `11/11` tests passing) without committing or pushing.
+
+## 2026-12-26 — Phase 2 (TMS Client & Executor)
+- **Tool/Model:** Antigravity agent (Gemini)
+- **Work done:**
+  - Added `@electric-sql/pglite` (devDependency) and generalized `DbClient` in `src/db/client.ts` to support both `postgres-js` and `pglite`.
+  - Implemented `src/tms/schemas.ts` (lenient Zod schemas from P0 fixtures, payload schemas, typed TMS errors), `src/tms/fake.ts` (`FakeTmsClient` with scripted faults and key-only idempotent replay), `src/tms/limiter.ts` (`pg_advisory_xact_lock`, 28/min tenant cap, 12/min sync cap, `blocked_until`), `src/tms/client.ts` (`HttpTmsClient`, 8 s timeout, read retries, single-attempt writes), and `src/tms/executor.ts` (`executeOperation`, `reconcileOperation`, field-level `effectPresent` checking `PREPAID_PENDING`, address fields, `opted_out`, `REATTEMPT_SCHEDULED`, `RTO_CONFIRMED`).
+  - Added unit tests (`tests/unit/tms-schemas-limiter.test.ts`) and integration tests (`tests/integration/tms-executor.test.ts`) using in-memory PGlite and `FakeTmsClient` (zero live DB/TMS calls).
+  - Updated `CHECKLIST.md` (`[x] P2`).
+- **Verification:** Ran `pnpm typecheck`, `pnpm lint`, and `pnpm test` (`5` files, `23/23` tests passing).
