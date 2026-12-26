@@ -11,3 +11,15 @@ Tracks AI assistance used during WapasMat development.
   - Saved redacted HTTP traces (`apprunner-calls.json`, `cloudfront-calls.json`) and synthesized `docs/tms-fixtures/FINDINGS.md`.
   - Updated `Blueprint.md` sections 0.1, 0.4, 5.4, 5.6, 6.1, and Appendix from `FINDINGS.md` (including `ADDRESS_ISSUE` remark fallback rule and field-comparison `effectPresent` requirement); converted `FINDINGS.md` links to relative paths.
 - **Verification:** Manually inspected `docs/tms-fixtures/*.json` and scanned with regex for unredacted names, addresses, 10-digit phones, and API keys; verified no `file:///` links remain in `FINDINGS.md`.
+
+## 2026-12-26 — Phase 1 (Skeleton, Schema, Tooling)
+- **Tool/Model:** Antigravity agent (Gemini)
+- **Work done:**
+  - Scaffolded Next.js App Router (`16.5.3`), TypeScript strict, Tailwind CSS v4, shadcn/ui (`components.json`, `cn`, `Button`), Drizzle ORM + `postgres` (`prepare: false`), Zod, Vitest, ESLint (`no-console` enforced across `src/` except `src/server/log.ts`).
+  - Implemented all 13 Drizzle tables in `src/db/schema.ts` matching `Blueprint.md` Section 7 with `.enableRLS()` and partial unique indexes (`one_active_conv`, `one_effect`), and generated `drizzle/0000_heavy_brother_voodoo.sql`.
+  - Added `src/server/env.ts`, `src/server/log.ts`, `src/server/crypto.ts`, `src/db/client.ts`, `src/app/api/health/route.ts`, `scripts/migrate.ts` (direct URL with pooler `prepare: false` fallback), `scripts/seed.ts` (1 agent + 10 dataset brands), `vercel.json` (`bom1`), `.env.example`, `.env.local`, `.github/workflows/ci.yml`, and P1 unit tests (`crypto`, `env`, `log`).
+- **Verification:**
+  - Applied migration to Supabase via `DATABASE_URL` (`prepare: false`) after `DIRECT_URL` port `5432` timed out (`CONNECT_TIMEOUT`); verified all 13 tables exist with `rowsecurity: true`.
+  - Ran `pnpm db:seed` (`agents`: 1, `brand_configs`: 10) and `GET /api/health` (`200 {"ok":true,"db":"ok","version":"0.1.0"}`).
+  - Verified `LLM_MODEL=gemini-3.1-flash-lite` via REST `generateContent` (`200`, `589ms`; required IPv4-first DNS on Windows).
+  - Ran `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm build`.

@@ -23,7 +23,7 @@ Track progress against `Blueprint.md`. Update after each task.
 ## Phases (P0–P9)
 
 - [x] **P0:** Setup and probe — `.gitignore`, `CHECKLIST.md`, `scripts/probe-tms.ts`, `docs/tms-fixtures/`, `FINDINGS.md`
-- [ ] **P1:** Skeleton, schema, deploy — Next.js, Drizzle schema + RLS + migration, logger, crypto, `/api/health`, CI, seed
+- [x] **P1:** Skeleton, schema, deploy — Next.js, Drizzle schema + RLS + migration, logger, crypto, `/api/health`, CI, seed
 - [ ] **P2:** TMS client and executor — schemas, fake TMS with fault injection, limiter, client, executor + fault tests
 - [ ] **P3:** Conversation engine and harness — `data/adversarial.jsonl`, `src/engine/`, table-driven parser tests, `scripts/eval.ts` (`--rules-only`)
 - [ ] **P4:** Orchestrator and eval hooks — `orchestrator.ts`, `outbound.ts`, `/api/eval/conversations*`, `scripts/smoke-eval.ts`
