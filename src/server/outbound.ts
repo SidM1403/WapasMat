@@ -82,7 +82,7 @@ export async function sendOutbound(
     await tx
       .update(conversations)
       .set({
-        firstOutboundAt: sql`coalesce(${conversations.firstOutboundAt}, ${now})`,
+        firstOutboundAt: sql`coalesce(${conversations.firstOutboundAt}, ${now.toISOString()}::timestamptz)`,
       })
       .where(eq(conversations.id, input.conversationId));
 

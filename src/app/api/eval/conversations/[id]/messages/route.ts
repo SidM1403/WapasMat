@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db/client";
 import { getEnv } from "@/server/env";
-import { log } from "@/server/log";
+import { extractSafeErrorFields, log } from "@/server/log";
 import { LeaseBusyError, NotFoundError, processConversationTurn } from "@/server/orchestrator";
 import { checkIpRateLimit, extractClientIp } from "@/server/rate-limit-ip";
 import { HttpTmsClient } from "@/tms/client";
@@ -81,7 +81,7 @@ export async function POST(
     }
     log.error("eval_message_failed", {
       conversationId: parsedParams.data.id,
-      errorCode: err instanceof Error ? err.name : "EVAL_MESSAGE_ERROR",
+      ...extractSafeErrorFields(err),
     });
     return errorJson(502, "BAD_GATEWAY", "Failed to process message turn");
   }

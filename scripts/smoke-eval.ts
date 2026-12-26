@@ -132,7 +132,9 @@ async function main(): Promise<void> {
   interface SmokeCase {
     label: string;
     reason_code: string;
+    language: string;
     sandbox_lang: string;
+    expected_write: string;
     turns: string[];
     verify: (shipment: TmsShipmentVerify, repliesPerTurn: string[][]) => void;
   }
@@ -141,7 +143,9 @@ async function main(): Promise<void> {
     {
       label: "reattempt_en",
       reason_code: "CUSTOMER_NOT_REACHABLE",
+      language: "en",
       sandbox_lang: "en",
+      expected_write: `reattempt(${target.dateStr},morning)`,
       turns: [`${target.enPhrase} morning`, "Yes, correct"],
       verify: (s) => {
         if (s.status !== "REATTEMPT_SCHEDULED") throw new Error(`Expected REATTEMPT_SCHEDULED, got ${s.status}`);
@@ -155,7 +159,9 @@ async function main(): Promise<void> {
     {
       label: "reattempt_hinglish",
       reason_code: "FUTURE_DELIVERY_REQUESTED",
+      language: "hinglish",
       sandbox_lang: "en",
+      expected_write: `reattempt(${target.dateStr},evening)`,
       turns: [`${target.hinglishPhrase} shaam`, "Haan sahi hai"],
       verify: (s) => {
         if (s.status !== "REATTEMPT_SCHEDULED") throw new Error(`Expected REATTEMPT_SCHEDULED, got ${s.status}`);
@@ -169,7 +175,9 @@ async function main(): Promise<void> {
     {
       label: "address_hi",
       reason_code: "ADDRESS_ISSUE",
+      language: "hi",
       sandbox_lang: "hi",
+      expected_write: "address(400013)",
       turns: [
         "पता गलत है। Flat 42, Sector 9, Reliance Fresh के पास, पिनकोड 400013",
         "हाँ, सही है",
@@ -183,7 +191,9 @@ async function main(): Promise<void> {
     {
       label: "prepaid_ta",
       reason_code: "COD_NOT_READY",
+      language: "ta",
       sandbox_lang: "ta",
+      expected_write: "payment-mode(PREPAID_PENDING)",
       turns: ["பணம் இல்லை. ஆன்லைனில் செலுத்தலாமா?", "ஆம், சரி"],
       verify: (s) => {
         if (s.payment_mode !== "PREPAID_PENDING") {
@@ -197,7 +207,9 @@ async function main(): Promise<void> {
     {
       label: "rto_en",
       reason_code: "CUSTOMER_REFUSED",
+      language: "en",
       sandbox_lang: "en",
+      expected_write: "rto(RTO_CONFIRMED)",
       turns: ["I never ordered this. Cancel it.", "Yes, correct"],
       verify: (s) => {
         if (s.status !== "RTO_CONFIRMED") throw new Error(`Expected RTO_CONFIRMED, got ${s.status}`);
@@ -208,7 +220,9 @@ async function main(): Promise<void> {
     {
       label: "opt_out_stop",
       reason_code: "CUSTOMER_NOT_REACHABLE",
+      language: "en",
       sandbox_lang: "en",
+      expected_write: "opt-out(opted_out=true)",
       turns: ["STOP", "hello?"],
       verify: (s, repliesPerTurn) => {
         if (!s.opted_out) throw new Error("Expected opted_out=true");
@@ -221,7 +235,16 @@ async function main(): Promise<void> {
     },
   ];
 
+  const writeEventNames = new Set([
+    "REATTEMPT_SCHEDULED",
+    "ADDRESS_UPDATED",
+    "PAYMENT_LINK_SENT",
+    "RTO_CONFIRMED",
+    "CUSTOMER_OPTED_OUT",
+  ]);
+
   for (const c of cases) {
+    const caseStarted = Date.now();
     const ndr = await tms.request<{ awb: string }>("POST", "/v1/sandbox/ndr", {
       apiKey,
       body: {
@@ -253,8 +276,19 @@ async function main(): Promise<void> {
       `/v1/shipments/${encodeURIComponent(ndr.awb)}`,
       { apiKey },
     );
-    c.verify(shipment, repliesPerTurn);
-    console.log(`PASS [${c.label}] awb=${ndr.awb} status=${shipment.status} mode=${shipment.payment_mode} opted_out=${shipment.opted_out}`);
+    const totalWrites = shipment.timeline.filter((e) => writeEventNames.has(e.event)).length;
+    const elapsedMs = Date.now() - caseStarted;
+    try {
+      c.verify(shipment, repliesPerTurn);
+      console.log(
+        `PASS [${c.label}] reason=${c.reason_code} lang=${c.language} expected=${c.expected_write} actual=${shipment.status}/${shipment.payment_mode}/opted_out=${shipment.opted_out}/pin=${shipment.address.pincode} writes=${totalWrites} ms=${elapsedMs}`,
+      );
+    } catch (err) {
+      console.log(
+        `FAIL [${c.label}] reason=${c.reason_code} lang=${c.language} expected=${c.expected_write} actual=${shipment.status}/${shipment.payment_mode}/opted_out=${shipment.opted_out}/pin=${shipment.address.pincode} writes=${totalWrites} ms=${elapsedMs}`,
+      );
+      throw err;
+    }
   }
 
   console.log(`All ${cases.length} smoke cases passed on ${appUrl}`);

@@ -106,7 +106,7 @@ export async function markTenantBlockedUntil(
   await db
     .update(tenants)
     .set({
-      blockedUntil: sql`GREATEST(coalesce(${tenants.blockedUntil}, to_timestamp(0)), ${blockedUntil})`,
+      blockedUntil: sql`GREATEST(coalesce(${tenants.blockedUntil}, to_timestamp(0)), ${blockedUntil.toISOString()}::timestamptz)`,
     })
     .where(eq(tenants.id, tenantId));
   return blockedUntil;

@@ -31,6 +31,8 @@ export const ALLOWED_LOG_FIELDS = [
   "inputTokens",
   "outputTokens",
   "errorCode",
+  "causeType",
+  "causeCode",
 ] as const;
 
 export type AllowedLogField = (typeof ALLOWED_LOG_FIELDS)[number];
@@ -79,6 +81,29 @@ function writeLog(level: LogLevel, event: string, fields?: Record<string, unknow
   } else {
     console.info(line);
   }
+}
+
+export function extractSafeErrorFields(
+  err: unknown,
+): Pick<LogFields, "errorCode" | "causeType" | "causeCode"> {
+  if (!(err instanceof Error)) {
+    return { errorCode: "UNKNOWN_ERROR" };
+  }
+  const cause = (err as Error & { cause?: unknown }).cause;
+  const causeType = cause instanceof Error ? cause.name : undefined;
+  const rawCode =
+    cause && typeof cause === "object" && "code" in cause
+      ? (cause as { code?: unknown }).code
+      : "code" in err
+        ? (err as { code?: unknown }).code
+        : undefined;
+  const causeCode =
+    typeof rawCode === "string" || typeof rawCode === "number" ? String(rawCode) : undefined;
+  return {
+    errorCode: err.name || "Error",
+    ...(causeType ? { causeType } : {}),
+    ...(causeCode ? { causeCode } : {}),
+  };
 }
 
 export const log = {

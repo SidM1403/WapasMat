@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatLogEntry, pickAllowedLogFields } from "@/server/log";
+import { extractSafeErrorFields, formatLogEntry, pickAllowedLogFields } from "@/server/log";
 
 describe("structured logger allow-list", () => {
   it("keeps allow-listed operational fields and drops PII/unknown fields", () => {
@@ -55,5 +55,28 @@ describe("structured logger allow-list", () => {
     expect(line).not.toContain("NEVER_APPEAR_BODY");
     expect(line).not.toContain("9988776655");
     expect(line).not.toContain("SECRET_API_KEY");
+  });
+
+  it("extracts safe error/cause types without leaking messages, queries, or params", () => {
+    const inner = new TypeError("Secret phone 9876543210 in message");
+    (inner as Error & { code?: string }).code = "ERR_INVALID_ARG_TYPE";
+    const outer = Object.assign(new Error("Failed query: select * from secret"), {
+      name: "DrizzleQueryError",
+      query: "update conversations set body = 'secret'",
+      params: ["9876543210"],
+      cause: inner,
+    });
+
+    const fields = extractSafeErrorFields(outer);
+    expect(fields).toEqual({
+      errorCode: "DrizzleQueryError",
+      causeType: "TypeError",
+      causeCode: "ERR_INVALID_ARG_TYPE",
+    });
+
+    const line = formatLogEntry("error", "eval_start_failed", fields);
+    expect(line).not.toContain("9876543210");
+    expect(line).not.toContain("Failed query");
+    expect(line).not.toContain("update conversations");
   });
 });

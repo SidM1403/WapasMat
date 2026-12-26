@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db/client";
 import { getEnv } from "@/server/env";
-import { log } from "@/server/log";
+import { extractSafeErrorFields, log } from "@/server/log";
 import { NotFoundError, startOrReuseEvalConversation, UpstreamTmsError } from "@/server/orchestrator";
 import { checkIpRateLimit, extractClientIp } from "@/server/rate-limit-ip";
 import { HttpTmsClient } from "@/tms/client";
@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
     }
     log.error("eval_start_failed", {
       awb: parsed.data.awb,
-      errorCode: err instanceof Error ? err.name : "EVAL_START_ERROR",
+      ...extractSafeErrorFields(err),
     });
     return errorJson(500, "INTERNAL_ERROR", "Failed to start conversation");
   }
