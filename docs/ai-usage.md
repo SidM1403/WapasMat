@@ -52,3 +52,12 @@ Tracks AI assistance used during WapasMat development.
   - Implemented `scripts/eval.ts` (`pnpm eval -- --rules-only`) producing `eval-report.json` and `docs/eval-report.md` without sample message text.
   - Updated `CHECKLIST.md` (`[x] P3`).
 - **Verification:** Ran `pnpm typecheck`, `pnpm lint`, `pnpm test` (`9` files, `157/157` tests passing), and `pnpm eval -- --rules-only` (`Samples: 300/300 (100%)`, `Adversarial: 22/22 (100%)`, `False writes: 0`, `Duplicate writes: 0`, `PII leaks: 0`).
+
+## 2026-12-26 — Phase 4 (Orchestrator & Eval Hooks — pre-deploy)
+- **Tool/Model:** Antigravity agent (Gemini)
+- **Work done:**
+  - Implemented `src/server/outbound.ts` (single authorized outbound message writer enforcing `opt_outs` and `human` mode), `src/server/rate-limit-ip.ts` (`60/min` per IP), and `src/server/orchestrator.ts` (tenant registration/lookup by key hash, NDR/shipment upsert, 90 s conversation lease with 10 s wait, versioned state updates, STOP local-first block before TMS opt-out, verified TMS writes before response).
+  - Implemented `POST /api/eval/conversations` and `POST /api/eval/conversations/[id]/messages` (`maxDuration = 120`, `EVAL_HOOKS_ENABLED` 404 gate) matching `Blueprint.md` Section 8.1 shapes.
+  - Added `scripts/smoke-eval.ts` (`pnpm smoke:eval`) covering all 5 `reason_code`s and 4 languages plus `STOP`, picking non-Sunday dates dynamically without printing keys or PII.
+  - Added integration tests (`tests/integration/eval-hooks.test.ts`) using `PGlite` + `FakeTmsClient`.
+- **Verification:** Ran `pnpm typecheck`, `pnpm lint`, `pnpm test` (`10` files, `161/161` tests passing), and `pnpm build`; awaiting push/Vercel deploy to run live `smoke:eval` twice.
