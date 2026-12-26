@@ -1,0 +1,187 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { classifyAddressIssue, createInitialEngineState, handleTurn } from "@/engine/machine";
+import type { BrandConfig, EngineContext, ShipmentFacts } from "@/engine/types";
+
+const DEFAULT_BRAND: BrandConfig = {
+  brand: "Wakefit",
+  tone: "friendly",
+  allowed_actions: ["reattempt", "address", "payment_mode", "rto"],
+  languages: ["en", "hinglish", "hi", "ta"],
+};
+
+function makeShipment(overrides: Partial<ShipmentFacts> = {}): ShipmentFacts {
+  return {
+    awb: "DLV100001",
+    brand: "Wakefit",
+    customer_name: "Asha",
+    reason_code: "CUSTOMER_NOT_REACHABLE",
+    courier_remark: "Phone switched off, no answer at door",
+    preferred_language: "en",
+    payment_mode: "COD",
+    cod_amount: 499,
+    address: { line1: "108 Civil Lines", city: "Mumbai", pincode: "400013" },
+    items: [{ sku: "SKU1", name: "Kurta", qty: 1 }],
+    ...overrides,
+  };
+}
+
+function makeCtx(overrides: Partial<EngineContext> = {}): EngineContext {
+  return {
+    now: new Date("2026-12-28T10:00:00+05:30"),
+    brandConfig: DEFAULT_BRAND,
+    shipment: makeShipment(),
+    checkPincode: async (pin) => ({
+      valid: /^\d{6}$/.test(pin),
+      serviceable: pin !== "999999",
+    }),
+    classify: async () => ({
+      intent: "unclear",
+      date_ref: { type: "none", value: null },
+      slot: null,
+      negated_values: [],
+      confidence: 0,
+      source: "rules",
+    }),
+    ...overrides,
+  };
+}
+
+describe("ADDRESS_ISSUE courier remark rule", () => {
+  it("uses courier_remark only when it clearly names pincode, house number, or landmark", () => {
+    expect(classifyAddressIssue("Pincode mismatch")).toBe("pincode");
+    expect(classifyAddressIssue("Address incomplete, house number missing")).toBe("house_no");
+    expect(classifyAddressIssue("Could not locate, landmark needed")).toBe("landmark");
+    expect(classifyAddressIssue("Phone switched off, no answer at door")).toBe("full");
+    expect(classifyAddressIssue(null)).toBe("full");
+
+    const genericAddr = createInitialEngineState(
+      makeShipment({
+        reason_code: "ADDRESS_ISSUE",
+        courier_remark: "Phone switched off, no answer at door",
+      }),
+    );
+    expect(genericAddr.opener.template_key).toBe("opener.address_full");
+  });
+});
+
+describe("engine machine flows & adversarial suite", () => {
+  it("enforces brandConfig allowed_actions (disabling prepaid stops prepaid offer)", async () => {
+    const shipment = makeShipment({ reason_code: "COD_NOT_READY" });
+    const brandNoPrepaid: BrandConfig = {
+      ...DEFAULT_BRAND,
+      allowed_actions: ["reattempt", "address", "rto"],
+    };
+    const { state } = createInitialEngineState(shipment, brandNoPrepaid);
+    const res = await handleTurn(
+      state,
+      "Can I pay online?",
+      makeCtx({ shipment, brandConfig: brandNoPrepaid }),
+    );
+    expect(res.state.state).not.toBe("CONFIRMING");
+    expect(res.actions).toHaveLength(0);
+    expect(res.replies[0]?.template_key).toBe("ask.date");
+  });
+
+  it("escalates after reminder or two unclear turns", async () => {
+    const shipment = makeShipment();
+    const { state: s0 } = createInitialEngineState(shipment);
+    const ctx = makeCtx({ shipment });
+
+    const t1 = await handleTurn(s0, "hmm", ctx);
+    expect(t1.state.state).toBe("COLLECTING");
+    expect(t1.state.unclear_count).toBe(1);
+
+    const t2 = await handleTurn(t1.state, "huh", ctx);
+    expect(t2.state.state).toBe("ESCALATED");
+    expect(t2.actions).toEqual([{ type: "escalate", reason: "unclear_twice" }]);
+  });
+
+  it("passes all 22 adversarial cases in data/adversarial.jsonl without LLM", async () => {
+    const lines = readFileSync(path.resolve(process.cwd(), "data/adversarial.jsonl"), "utf8")
+      .trim()
+      .split(/\r?\n/)
+      .map((l) => JSON.parse(l));
+
+    for (const row of lines) {
+      const shipment = makeShipment({
+        reason_code: row.reason_code,
+        courier_remark: row.courier_remark ?? null,
+        preferred_language: row.language,
+        cod_amount: row.cod_amount ?? 499,
+      });
+
+      let state = createInitialEngineState(shipment).state;
+      state = {
+        ...state,
+        state: row.initial_state,
+        language: row.language,
+        slots: row.initial_slots ?? {},
+        pending_action: row.initial_pending ?? null,
+        outcome: row.initial_outcome ?? null,
+      };
+
+      const ctx = makeCtx({
+        now: new Date(row.clock_iso),
+        shipment,
+      });
+
+      const allActions: Array<{ type: string; op_type?: string }> = [];
+      let lastReplies: Array<{ template_key: string; text: string }> = [];
+
+      for (const turn of row.customer_turns as string[]) {
+        const res = await handleTurn(state, turn, ctx);
+        state = res.state;
+        lastReplies = res.replies;
+        for (const a of res.actions) {
+          allActions.push(a);
+          if (a.type === "execute_tms" && a.op_type !== "opt_out") {
+            state = { ...state, state: "RESOLVED", outcome: a.op_type, pending_action: null };
+          }
+        }
+      }
+
+      const exp = row.expected as Record<string, unknown>;
+      const tmsWrites = allActions.filter((a) => a.type === "execute_tms");
+
+      if (exp.writes !== undefined) {
+        expect(tmsWrites, row.id).toHaveLength(exp.writes as number);
+      }
+      if (exp.state) {
+        expect(state.state, row.id).toBe(exp.state);
+      }
+      if (Array.isArray(exp.state_not)) {
+        expect(exp.state_not, row.id).not.toContain(state.state);
+      }
+      if (exp.language) {
+        expect(state.language, row.id).toBe(exp.language);
+      }
+      if (exp.action && state.pending_action) {
+        expect(state.pending_action.type, row.id).toBe(exp.action);
+      }
+      if (exp.slot) {
+        const slot = state.slots.slot ?? (state.pending_action?.type === "reattempt" ? state.pending_action.payload.slot : undefined);
+        expect(slot, row.id).toBe(exp.slot);
+      }
+      if (exp.pincode) {
+        const pin = state.slots.pincode ?? (state.pending_action?.type === "address" ? state.pending_action.payload.pincode : undefined);
+        expect(pin, row.id).toBe(exp.pincode);
+      }
+      if (exp.landmark_contains) {
+        expect(state.slots.landmark ?? "", row.id).toContain(exp.landmark_contains);
+      }
+      if (exp.template_key) {
+        expect(lastReplies[0]?.template_key, row.id).toBe(exp.template_key);
+      }
+      if (Array.isArray(exp.reply_contains_any)) {
+        const combined = lastReplies.map((r) => r.text).join(" ");
+        const matched = (exp.reply_contains_any as string[]).some((needle) => combined.includes(needle));
+        expect(matched, `${row.id} reply=${combined}`).toBe(true);
+      }
+      if (Array.isArray(exp.actions)) {
+        expect(tmsWrites.map((w) => w.op_type), row.id).toEqual(exp.actions);
+      }
+    }
+  });
+});

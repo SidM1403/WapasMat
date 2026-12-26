@@ -42,3 +42,13 @@ Tracks AI assistance used during WapasMat development.
   - Added unit tests (`tests/unit/tms-schemas-limiter.test.ts`) and integration tests (`tests/integration/tms-executor.test.ts`) using in-memory PGlite and `FakeTmsClient` (zero live DB/TMS calls).
   - Updated `CHECKLIST.md` (`[x] P2`).
 - **Verification:** Ran `pnpm typecheck`, `pnpm lint`, and `pnpm test` (`5` files, `23/23` tests passing).
+
+## 2026-12-26 — Phase 3 (Conversation Engine & Eval Harness)
+- **Tool/Model:** Antigravity agent (Gemini)
+- **Work done:**
+  - Created `data/adversarial.jsonl` (22 cases from `Blueprint.md` Section 11.2) before implementing `src/engine/`, keeping all expected assertions locked.
+  - Implemented pure `src/engine/`: `types.ts`, `normalize.ts` (NFC, Indic digits, spaced pincodes, Unicode word boundaries without `\b`), `language.ts`, `parsers/{optout,yesno,date,slot,pincode,address,intent}.ts`, `validate.ts` (IST `[today, today+3]`, Sunday trap, today past-slot rejection, grounding check), `machine.ts` (`handleTurn`, `ADDRESS_ISSUE` remark specificity rule, strict confirmation), and `messages/{en,hinglish,hi,ta}.ts`.
+  - Added table-driven parser, normalization/language, validation/template-parity, and machine unit tests (`tests/unit/engine-*.test.ts`) with zero dependency on `data/pack/`.
+  - Implemented `scripts/eval.ts` (`pnpm eval -- --rules-only`) producing `eval-report.json` and `docs/eval-report.md` without sample message text.
+  - Updated `CHECKLIST.md` (`[x] P3`).
+- **Verification:** Ran `pnpm typecheck`, `pnpm lint`, `pnpm test` (`9` files, `157/157` tests passing), and `pnpm eval -- --rules-only` (`Samples: 300/300 (100%)`, `Adversarial: 22/22 (100%)`, `False writes: 0`, `Duplicate writes: 0`, `PII leaks: 0`).

@@ -1,0 +1,44 @@
+export interface MessageTemplateSet {
+  "opener.not_reachable": (p: { brand: string; awbLast4: string; langHint?: string }) => string;
+  "opener.future_delivery": (p: { brand: string; awbLast4: string; langHint?: string }) => string;
+  "opener.address_pincode": (p: { brand: string; awbLast4: string; pincode: string; langHint?: string }) => string;
+  "opener.address_house": (p: { brand: string; awbLast4: string; langHint?: string }) => string;
+  "opener.address_landmark": (p: { brand: string; awbLast4: string; langHint?: string }) => string;
+  "opener.address_full": (p: { brand: string; awbLast4: string; langHint?: string }) => string;
+  "opener.cod_not_ready": (p: { brand: string; awbLast4: string; codAmount: number; langHint?: string }) => string;
+  "opener.refused": (p: { brand: string; awbLast4: string; langHint?: string }) => string;
+  "ask.date": () => string;
+  "ask.slot": (p: { dateLabel: string }) => string;
+  "ask.house": () => string;
+  "ask.landmark": () => string;
+  "ask.pincode": () => string;
+  "ask.address_full": () => string;
+  "ask.cod_choice": (p: { codAmount: number }) => string;
+  "ask.change": () => string;
+  "ask.stop_clarify": () => string;
+  "pincode.invalid": () => string;
+  "pincode.unserviceable": (p: { pincode: string }) => string;
+  "date.sunday": (p: { suggestedLabel: string; slotLabel?: string }) => string;
+  "date.outOfRange": (p: { validRangeLabel: string }) => string;
+  "date.pastSlot": (p: { dateLabel: string }) => string;
+  "confirm.reattempt": (p: { dateLabel: string; slotLabel: string }) => string;
+  "confirm.address": (p: { addressLine: string }) => string;
+  "confirm.prepaid": () => string;
+  "confirm.rto": () => string;
+  "confirm.strict_reask": () => string;
+  "done.reattempt": (p: { dateLabel: string; slotLabel: string }) => string;
+  "done.address": () => string;
+  "done.prepaid": () => string;
+  "done.rto": () => string;
+  "pending.verifying": () => string;
+  "reminder": () => string;
+  "close.polite": () => string;
+  "optout.ack": () => string;
+  "redirect": (p: { pendingPrompt: string }) => string;
+  "nopromise": () => string;
+  "handoff": () => string;
+  "order.info": (p: { brand: string; awb: string; codAmount: number; paymentMode: string; pendingPrompt: string }) => string;
+  "repeat.simpler": (p: { pendingPrompt: string }) => string;
+}
+
+export type TemplateKey = keyof MessageTemplateSet;

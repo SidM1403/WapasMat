@@ -25,7 +25,7 @@ Track progress against `Blueprint.md`. Update after each task.
 - [x] **P0:** Setup and probe — `.gitignore`, `CHECKLIST.md`, `scripts/probe-tms.ts`, `docs/tms-fixtures/`, `FINDINGS.md`
 - [x] **P1:** Skeleton, schema, deploy — Next.js, Drizzle schema + RLS + migration, logger, crypto, `/api/health`, CI, seed
 - [x] **P2:** TMS client and executor — schemas, fake TMS with fault injection, limiter, client, executor + fault tests
-- [ ] **P3:** Conversation engine and harness — `data/adversarial.jsonl`, `src/engine/`, table-driven parser tests, `scripts/eval.ts` (`--rules-only`)
+- [x] **P3:** Conversation engine and harness — `data/adversarial.jsonl`, `src/engine/`, table-driven parser tests, `scripts/eval.ts` (`--rules-only`)
 - [ ] **P4:** Orchestrator and eval hooks — `orchestrator.ts`, `outbound.ts`, `/api/eval/conversations*`, `scripts/smoke-eval.ts`
 - [ ] **P5:** LLM fallback and masking — `src/ai/{mask,prompt,llm}.ts`, canary tests, `--hybrid` eval run
 - [ ] **P6:** Sync, webhook, tick, STOP — `sync.ts`, `tick.ts`, `/api/internal/tick`, webhook, `/api/sync`, `drizzle/cron.sql`
