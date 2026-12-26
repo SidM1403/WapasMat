@@ -12,7 +12,7 @@ Labels used: **[V]** verified from your files, screenshots or current vendor/thi
 
 | # | Finding | Consequence |
 |---|---|---|
-| 1 | The problem page gives TMS URL `https://em6eedf3kv.ap-south-1.awsapprunner.com`; the pack README gives `https://d2fx6o52qv8n2b.cloudfront.net`. [V] | `TMS_BASE_URL` is config. Probe both. Prefer the problem-page URL if both work. Ask the organisers if you can. |
+| 1 | The problem page gives TMS URL `https://em6eedf3kv.ap-south-1.awsapprunner.com`; the pack README gives `https://d2fx6o52qv8n2b.cloudfront.net`. Phase 0 probe (26 Dec): App Runner is live (35/35 calls); CloudFront returned `504` on all 8 attempts. [V] | `TMS_BASE_URL` stays config, defaulting to `https://em6eedf3kv.ap-south-1.awsapprunner.com`. |
 | 2 | Today is Saturday. "Tomorrow" is a Sunday, which the TMS does not allow. [V] | Never silently book. Offer Monday in the same slot and require a new yes. |
 | 3 | Legal: no phone numbers or addresses in third-party AI logs. [V] Address extraction is the obvious LLM task. | **Addresses are parsed locally. Messages containing address signals never go to the LLM.** |
 | 4 | The 300 samples are heavily templated: a small set of sentences with changed numbers. [V] | 100% on them proves little. Build a separate adversarial set before tuning. |
@@ -68,7 +68,18 @@ Auth `Authorization: Bearer <key>`. Keys from `POST /v1/sandbox/tenants {"name"}
 
 Re-attempt dates: today to 3 days ahead (IST), no Sunday. Writes accept `Idempotency-Key`.
 
-**Not documented [P]:** every response shape, error codes, webhook payload and signature, state transitions, whether address update alone triggers a re-attempt, maximum `per_page`, same-key-different-body behaviour, whether `today` rejects past slots. I could not reach the sandbox from my environment, so nothing about live behaviour is verified.
+**Verified by Phase 0 probe (`docs/tms-fixtures/FINDINGS.md`) [V]:**
+- `POST /v1/sandbox/tenants` (`201`): `{tenant_id, api_key, ndr_events: 2000}`.
+- `GET /v1/ndr` (`200`): `{data, page, per_page, total, next_page}`. Maximum `per_page` is **50** (`per_page=100` is silently clamped to `50`). List items omit `status`; `?awb=` returns the same paginated envelope (`total: 1, next_page: null`) with `"status"` on the item.
+- `GET /v1/shipments/{awb}` (`200`): `{awb, brand, status, payment_mode, cod_amount, address, next_attempt, opted_out, timeline[]}` (`address.landmark` and `payment_link` appear only after updates).
+- `GET /v1/pincodes/{pincode}` (`200` for all tested inputs): `{pincode, valid, serviceable}` — invalid/unserviceable pincodes return HTTP `200` with boolean flags, not `4xx`.
+- `POST /v1/sandbox/ndr` (`201`): returns full NDR object (`NDRS...` / `DLVS...`); sandbox generator uses default `courier_remark` (`"Phone switched off, no answer at door"`) regardless of `reason_code`.
+- Write responses (`200`): all 5 return `{awb, status, next_attempt, address, payment_mode, payment_link, opted_out}` (no `timeline`).
+- `Idempotency-Key` behaviour: replays return `200` with `idempotent-replay: true`; sending a **different slot** with the same key returns the cached first response without error or update.
+- Dates & errors: Sunday (`2026-12-27`) returned `422 {"error":{"code":"SUNDAY","message":"No deliveries on Sunday"}}`. `today` (`2026-12-26`) with `"morning"` at ~16:57 IST returned `200 REATTEMPT_SCHEDULED` (TMS does **not** reject past slots on `today`).
+- State transitions: `reattempt` → `REATTEMPT_SCHEDULED`; `rto` → `RTO_CONFIRMED`; `address` (no auto re-attempt, `next_attempt: null`), `payment-mode` (`payment_mode: "PREPAID_PENDING"`, `payment_link` set), and `opt-out` (`opted_out: true`) all **leave `status` as `"NDR"`**.
+
+**Still not documented [P]:** webhook payload schema and signature; live `400`/`401`/`404`/`409`/`429`/`5xx` error payloads on App Runner (none triggered during the 35-call probe).
 
 ---
 
@@ -335,8 +346,8 @@ The LLM returns a **relative reference**, and code computes the date. It never r
 
 ### 5.4 Validation rules
 - Date in `[today, today+3]` IST and not Sunday. Invalid → state why and offer the nearest valid day (ask; never assume).
-- `today`: reject slots that have ended (morning ends 12:00, afternoon 16:00, evening 20:00) [A].
-- Pincode: exactly 6 digits → else re-ask without calling TMS; then `GET /v1/pincodes`; not serviceable → re-ask; 2 failures → human.
+- `today`: reject slots that have ended (morning ends 12:00, afternoon 16:00, evening 20:00) [A; must be enforced locally because TMS accepted a past slot on `today` in P0].
+- Pincode: exactly 6 digits → else re-ask without calling TMS; then `GET /v1/pincodes` (always HTTP `200`, check `valid && serviceable` [V]); not serviceable → re-ask; 2 failures → human.
 - Address write needs `line1, city, pincode`; landmark optional except for "landmark needed". Merge missing parts from the existing record, and show the merged address in the confirmation.
 - Every extracted `line1` and landmark must be a substring of the customer's own text (grounding check).
 - Confirmation is **strict**: the whole message is affirmative. "haan lekin shaam ko" is a correction: update the slot and confirm again. A question is not a yes.
@@ -357,7 +368,8 @@ Opt-out: the whole message is `stop / unsubscribe / बंद करो / நி
 | COD_NOT_READY | Pay online, or choose a cash re-attempt day? | choice (+ date, slot) | payment-mode or reattempt |
 | REFUSED | Do you still want it? | yes → date, slot; no / not ordered → confirm | reattempt or rto |
 
-- Address update does **not** auto-book a re-attempt (gold labels only the address write). Say "address updated", not a delivery date.
+- For `ADDRESS_ISSUE`, use the courier remark only if it clearly says pincode, house number or landmark; otherwise ask for house/flat number, street, landmark and pincode.
+- Address update does **not** auto-book a re-attempt (gold labels only the address write; confirmed in P0 that `POST /address` leaves `status` as `"NDR"` and `next_attempt` as `null` [V]). Say "address updated", not a delivery date.
 - Prepaid: "Our system will send the payment link. Payment is complete only after you pay." Also offer no re-attempt promise.
 - Discount or refund: "I can't offer discounts or refunds. I can arrange a re-delivery or a return. Which would you like?"
 - Off-topic: one line declining, then repeat the pending question. Third time → human.
@@ -444,11 +456,16 @@ All replies are keyed templates `messages/{en,hinglish,hi,ta}.ts` with typed par
 3. POST with `Idempotency-Key`.
 4. On 2xx, `GET` the shipment; effect present → `succeeded`.
 5. On an ambiguous result mark `unknown`, then **`GET` first**. Effect present → `succeeded`, do not resend.
-6. Effect absent → resend the **same key and same bytes**. The TMS dedupes on it, which is what makes this safe even if the first write lands late.
+6. Effect absent → resend the **same key and same bytes**. The TMS dedupes strictly by key without checking body changes (`idempotent-replay: true` replays the first response even if the slot changed [V]), which is what makes exact-byte replay safe even if the first write lands late.
 7. After 4 sends or a 40 s turn budget, leave `unknown`. Reply `pending.verifying` ("Received. I'm confirming with the courier system."), never "done".
 8. The tick reconciles `unknown` and stale `in_flight` (>60 s, a crashed function) the same way. After 30 minutes → human queue. When it later succeeds, send `done`.
 
-**Never** create a new key for the same intent. The effect check (`effectPresent(op, shipment)`) depends on the real shipment shape: write it from the probe fixtures [P].
+**Never** create a new key for the same intent. Because `address`, `payment-mode`, and `opt-out` leave `shipment.status` as `"NDR"` [V], `effectPresent(op, shipment)` must compare fields rather than checking `status` alone:
+- `reattempt`: `status === "REATTEMPT_SCHEDULED"` and `next_attempt` matches `date` & `slot`.
+- `rto`: `status === "RTO_CONFIRMED"`.
+- `address`: `address.line1`, `city`, `pincode` (and `landmark` if sent) match `payload` (plus `ADDRESS_UPDATED` in `timeline`).
+- `payment_mode`: `payment_mode === "PREPAID_PENDING"` (and `payment_link` present).
+- `opt_out`: `opted_out === true`.
 
 **Concurrency:** one conversation lease (`lease_until`, 90 s) per turn; a second concurrent message waits briefly, then is processed in order. `client_msg_id` dedupes chat retries. The eval contract has no message id, so two identical eval posts are two messages; the state machine and unique index still allow one write.
 
@@ -948,10 +965,10 @@ on a fresh clone.
 
 ## Appendix: open items
 
-1. Which sandbox URL the graders use. Keep it configurable.
-2. Response shapes, dedupe and state transitions (P0).
+1. Which sandbox URL the graders use (`apprunner` is live; `cloudfront` returned `504` in P0). Keep `TMS_BASE_URL` configurable, defaulting to `https://em6eedf3kv.ap-south-1.awsapprunner.com`.
+2. Response shapes, dedupe and state transitions verified in `docs/tms-fixtures/FINDINGS.md` (P0); webhook payload/signature and live `4xx` (other than `422 SUNDAY`)/`429`/`5xx` bodies remain unverified.
 3. Free-tier LLM quota on your key. Rules-only mode is the fallback; enabling billing avoids throttling and free-tier data use.
-4. Slot end times are assumed (12:00, 16:00, 20:00).
-5. Whether graders' simulated customers expect an address update to also book a re-attempt. The sample gold says address only.
+4. Slot end times are assumed (12:00, 16:00, 20:00) and must be enforced locally since TMS does not reject past slots on `today` (P0).
+5. Address update confirmed not to auto-book a re-attempt on the TMS (`status` stays `"NDR"`, `next_attempt` stays `null`, matching sample gold).
 
 **Sources for vendor facts (checked 26 Dec; re-check):** [Vercel cron limits](https://vercel.com/docs/cron-jobs/usage-and-pricing) · [Vercel Hobby plan](https://vercel.com/docs/plans/hobby.md) · [Supabase pausing](https://supabase.com/docs/guides/platform/free-project-pausing) · [Neon vs Supabase free](https://neon.com/guides/neon-vs-supabase-free-plan) · [Gemini pricing, third-party summary](https://gigabit.agency/insights/gemini-api-pricing/)
