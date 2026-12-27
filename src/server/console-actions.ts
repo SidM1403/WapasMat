@@ -16,7 +16,7 @@ import {
   validateDeliveryDate,
   validateDeliverySlot,
 } from "@/engine/validate";
-import { decryptSecret, encryptSecret, sha256Hex } from "./crypto";
+import { decryptSecret, effectivePhoneHashForShipment, encryptSecret, sha256Hex } from "./crypto";
 import { log } from "./log";
 import {
   dbConvToEngineState,
@@ -119,11 +119,13 @@ export async function startOutreachForShipment(
     throw new NotFoundError("No NDR event found for shipment");
   }
 
-  if (shipment.phoneHash) {
+  const { appEncKey } = getCryptoAndTiming(deps);
+  const effectivePhoneHash = effectivePhoneHashForShipment(shipment, appEncKey);
+  if (effectivePhoneHash) {
     const [opted] = await deps.db
       .select({ tenantId: optOuts.tenantId })
       .from(optOuts)
-      .where(and(eq(optOuts.tenantId, shipment.tenantId), eq(optOuts.phoneHash, shipment.phoneHash)))
+      .where(and(eq(optOuts.tenantId, shipment.tenantId), eq(optOuts.phoneHash, effectivePhoneHash)))
       .limit(1);
     if (opted) {
       throw new ConflictError("Customer has opted out");
@@ -416,7 +418,7 @@ export async function releaseConversation(
 }
 
 export async function sendAgentMessage(
-  deps: Pick<ConsoleActionDeps, "db" | "now">,
+  deps: Pick<ConsoleActionDeps, "db" | "now" | "appEncKey">,
   input: { conversationId: string; text: string; clientMsgId?: string },
 ): Promise<{ sent: boolean; duplicate: boolean }> {
   const now = (deps.now ?? (() => new Date()))();
@@ -437,8 +439,13 @@ export async function sendAgentMessage(
     throw new ConflictError("Take over conversation before sending agent messages");
   }
 
+  const { appEncKey } = getCryptoAndTiming({ appEncKey: deps.appEncKey });
   const [shipment] = await deps.db
-    .select({ id: shipments.id, phoneHash: shipments.phoneHash })
+    .select({
+      id: shipments.id,
+      phoneHash: shipments.phoneHash,
+      phoneEnc: shipments.phoneEnc,
+    })
     .from(shipments)
     .where(eq(shipments.id, conv.shipmentId))
     .limit(1);
@@ -459,7 +466,7 @@ export async function sendAgentMessage(
   const res = await sendOutbound(deps.db, {
     tenantId: conv.tenantId,
     conversationId: conv.id,
-    phoneHash: shipment?.phoneHash ?? null,
+    phoneHash: effectivePhoneHashForShipment(shipment, appEncKey),
     sender: "agent",
     body: input.text,
     clientMsgId: input.clientMsgId,
@@ -529,7 +536,7 @@ export async function executeAgentAction(
 }> {
   const now = deps.now ?? (() => new Date());
   const currentNow = now();
-  const { appEncKey } = getCryptoAndTiming(deps);
+  const { appEncKey } = getCryptoAndTiming({ appEncKey: deps.appEncKey });
 
   const [conv] = await deps.db
     .select()

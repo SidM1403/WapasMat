@@ -393,7 +393,7 @@ export class FakeTmsClient implements TmsClient {
       status: "open",
       customer: {
         name: payload.customer_name,
-        phone: `980000${suffix}`,
+        phone: "9800001521",
         preferred_language: payload.language,
       },
       address: { line1: "10 Demo Street", city: "Mumbai", pincode: "400013" },

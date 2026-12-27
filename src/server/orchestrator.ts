@@ -35,7 +35,15 @@ import {
   TmsRateLimitError,
   type TmsShipment,
 } from "@/tms/schemas";
-import { decryptSecret, encryptSecret, hashPhone, normalizePhoneForHash, sha256Hex } from "./crypto";
+import {
+  decryptSecret,
+  effectivePhoneHashForShipment,
+  encryptSecret,
+  hashPhone,
+  isSharedPlaceholderPhone,
+  normalizePhoneForHash,
+  sha256Hex,
+} from "./crypto";
 import { getEnv } from "./env";
 import { log } from "./log";
 import { sendOutbound } from "./outbound";
@@ -165,7 +173,8 @@ export async function upsertNdrAndShipment(
   const { tenantId, ndrItem, tmsShipment, appEncKey, hashPepper, now, source } = params;
   const rawPhone = ndrItem.customer.phone ?? "";
   const phoneEnc = rawPhone ? encryptSecret(rawPhone, appEncKey) : null;
-  const phoneHash = rawPhone ? hashPhone(rawPhone, hashPepper) : null;
+  const phoneHash =
+    rawPhone && !isSharedPlaceholderPhone(rawPhone) ? hashPhone(rawPhone, hashPepper) : null;
   const phoneLast4 = rawPhone ? normalizePhoneForHash(rawPhone).slice(-4) : null;
 
   const line1 = tmsShipment?.address.line1 ?? ndrItem.address.line1;
@@ -202,6 +211,9 @@ export async function upsertNdrAndShipment(
         ? {
             brand: ndrItem.brand,
             preferredLanguage: ndrItem.customer.preferred_language ?? null,
+            phoneEnc,
+            phoneHash,
+            phoneLast4,
             line1,
             landmark,
             city,
@@ -214,6 +226,9 @@ export async function upsertNdrAndShipment(
         : {
             brand: ndrItem.brand,
             preferredLanguage: ndrItem.customer.preferred_language ?? null,
+            phoneEnc,
+            phoneHash,
+            phoneLast4,
             codAmount: Math.round(ndrItem.cod_amount),
             syncedAt: now,
           },
@@ -353,20 +368,21 @@ export async function startConversationForNdr(
   const { appEncKey, reminderDelayMinutes, escalateAfterMinutes } = getCryptoAndTiming(deps);
   const { tenantId, shipment, ndrEvent, channel, actor, now: currentNow } = input;
 
-  // Check local or TMS opt-out
+  // Check local phone-level opt-out (null for shared sandbox placeholder numbers) or TMS shipment flag
+  const effectivePhoneHash = effectivePhoneHashForShipment(shipment, appEncKey);
   let isOptedOut = Boolean(input.tmsOptedOut);
-  if (shipment.phoneHash) {
+  if (effectivePhoneHash) {
     const [opted] = await deps.db
       .select({ tenantId: optOuts.tenantId })
       .from(optOuts)
-      .where(and(eq(optOuts.tenantId, tenantId), eq(optOuts.phoneHash, shipment.phoneHash)))
+      .where(and(eq(optOuts.tenantId, tenantId), eq(optOuts.phoneHash, effectivePhoneHash)))
       .limit(1);
     if (opted) {
       isOptedOut = true;
     } else if (isOptedOut) {
       await deps.db
         .insert(optOuts)
-        .values({ tenantId, phoneHash: shipment.phoneHash, createdAt: currentNow })
+        .values({ tenantId, phoneHash: effectivePhoneHash, createdAt: currentNow })
         .onConflictDoNothing();
     }
   }
@@ -490,7 +506,7 @@ export async function startConversationForNdr(
   await sendOutbound(deps.db, {
     tenantId,
     conversationId: createdConv.id,
-    phoneHash: shipment.phoneHash,
+    phoneHash: effectivePhoneHash,
     sender: "bot",
     body: opener.text,
     templateKey: opener.template_key,
@@ -751,12 +767,13 @@ export async function processConversationTurn(
         .where(eq(tenants.id, leased.tenantId))
         .limit(1);
 
+      const effectiveHash = effectivePhoneHashForShipment(shipment, appEncKey);
       let optedOut = leased.state === "OPTED_OUT";
-      if (!optedOut && shipment?.phoneHash) {
+      if (!optedOut && effectiveHash) {
         const [opted] = await tx
           .select({ tenantId: optOuts.tenantId })
           .from(optOuts)
-          .where(and(eq(optOuts.tenantId, leased.tenantId), eq(optOuts.phoneHash, shipment.phoneHash)))
+          .where(and(eq(optOuts.tenantId, leased.tenantId), eq(optOuts.phoneHash, effectiveHash)))
           .limit(1);
         if (opted) optedOut = true;
       }
@@ -854,15 +871,18 @@ export async function processConversationTurn(
 
     const outboundTexts: Array<{ text: string }> = [];
 
-    // STOP: local block FIRST, send single optout.ack, THEN call TMS opt-out
+    const effectivePhoneHash = effectivePhoneHashForShipment(shipment, appEncKey);
+
+    // STOP: local block FIRST (phone-level for real numbers, shipment-scoped for shared sandbox numbers),
+    // send single optout.ack, THEN call TMS opt-out
     const hasLocalOptOut = engineResult.actions.some((a) => a.type === "opt_out_local");
     if (hasLocalOptOut) {
-      if (shipment.phoneHash) {
+      if (effectivePhoneHash) {
         await deps.db
           .insert(optOuts)
           .values({
             tenantId: tenant.id,
-            phoneHash: shipment.phoneHash,
+            phoneHash: effectivePhoneHash,
             conversationId: leased.id,
             createdAt: turnNow,
           })
@@ -875,7 +895,9 @@ export async function processConversationTurn(
         conversationId: leased.id,
         type: "opt_out_blocked_local",
         actor: "system",
-        summary: "Customer opted out; local block enforced",
+        summary: effectivePhoneHash
+          ? "Customer opted out; local phone block enforced"
+          : "Customer opted out; local shipment block enforced",
         dedupeKey: `optout_local:${leased.id}`,
         createdAt: turnNow,
       }).onConflictDoNothing({ target: timelineEvents.dedupeKey });
@@ -884,7 +906,7 @@ export async function processConversationTurn(
         const sent = await sendOutbound(deps.db, {
           tenantId: tenant.id,
           conversationId: leased.id,
-          phoneHash: shipment.phoneHash,
+          phoneHash: effectivePhoneHash,
           sender: "bot",
           body: reply.text,
           templateKey: reply.template_key,
@@ -956,7 +978,7 @@ export async function processConversationTurn(
           const sent = await sendOutbound(deps.db, {
             tenantId: tenant.id,
             conversationId: leased.id,
-            phoneHash: shipment.phoneHash,
+            phoneHash: effectivePhoneHash,
             sender: "bot",
             body: verified.reply.text,
             templateKey: verified.reply.template_key,
@@ -968,7 +990,7 @@ export async function processConversationTurn(
           const sent = await sendOutbound(deps.db, {
             tenantId: tenant.id,
             conversationId: leased.id,
-            phoneHash: shipment.phoneHash,
+            phoneHash: effectivePhoneHash,
             sender: "bot",
             body: verifyingText,
             templateKey: "pending.verifying",
@@ -1004,7 +1026,7 @@ export async function processConversationTurn(
           const sent = await sendOutbound(deps.db, {
             tenantId: tenant.id,
             conversationId: leased.id,
-            phoneHash: shipment.phoneHash,
+            phoneHash: effectivePhoneHash,
             sender: "bot",
             body: failText,
             templateKey: failKey,
@@ -1026,7 +1048,7 @@ export async function processConversationTurn(
           const sent = await sendOutbound(deps.db, {
             tenantId: tenant.id,
             conversationId: leased.id,
-            phoneHash: shipment.phoneHash,
+            phoneHash: effectivePhoneHash,
             sender: "bot",
             body: handoffText,
             templateKey: "handoff",
@@ -1060,7 +1082,7 @@ export async function processConversationTurn(
       const sent = await sendOutbound(deps.db, {
         tenantId: tenant.id,
         conversationId: leased.id,
-        phoneHash: shipment.phoneHash,
+        phoneHash: effectivePhoneHash,
         sender: "bot",
         body: reply.text,
         templateKey: reply.template_key,

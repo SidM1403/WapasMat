@@ -506,6 +506,85 @@ describe("Phase P7: Console API, customer chat, takeover, simulation & metrics",
     );
     expect(closedChatPost.status).toBe(410);
   });
+
+  it("scopes STOP to the single shipment on shared sandbox placeholder phones so new sandbox NDRs still get an opener", async () => {
+    const firstRes = await postDemoNdr(
+      new NextRequest("http://localhost:3000/api/demo/ndr", {
+        method: "POST",
+        headers: { cookie: sessionCookie, origin: "http://localhost:3000" },
+        body: JSON.stringify({
+          reason_code: "CUSTOMER_NOT_REACHABLE",
+          language: "en",
+          customer_name: "Sandbox One",
+        }),
+      }),
+    );
+    expect(firstRes.status).toBe(201);
+    const first = (await firstRes.json()) as { awb: string; conversationId: string; chatUrl: string };
+    const token1 = first.chatUrl.split("/c/")[1]!;
+
+    // Customer sends STOP on first sandbox NDR -> TMS opted_out + conversation silenced + no opt_outs row
+    const stopPost = await postChatMessage(
+      new NextRequest(`http://localhost:3000/api/chat/${token1}/messages`, {
+        method: "POST",
+        body: JSON.stringify({ text: "STOP" }),
+      }),
+      { params: Promise.resolve({ token: token1 }) },
+    );
+    expect(stopPost.status).toBe(200);
+    expect(fake.getStoredShipment(first.awb)?.opted_out).toBe(true);
+
+    const silencedPost = await postChatMessage(
+      new NextRequest(`http://localhost:3000/api/chat/${token1}/messages`, {
+        method: "POST",
+        body: JSON.stringify({ text: "hello?" }),
+      }),
+      { params: Promise.resolve({ token: token1 }) },
+    );
+    expect(silencedPost.status).toBe(200);
+    expect(await silencedPost.json()).toEqual({ messages: [] });
+
+    const chat1State = await getChat(
+      new NextRequest(`http://localhost:3000/api/chat/${token1}`),
+      { params: Promise.resolve({ token: token1 }) },
+    );
+    const chat1Json = (await chat1State.json()) as { optedOut: boolean; state: string };
+    expect(chat1Json.optedOut).toBe(true);
+    expect(chat1Json.state).toBe("OPTED_OUT");
+
+    const optRows = await db.select().from(schema.optOuts);
+    expect(optRows).toHaveLength(0);
+
+    // Second sandbox NDR in the same tenant shares placeholder phone but MUST NOT start OPTED_OUT
+    const secondRes = await postDemoNdr(
+      new NextRequest("http://localhost:3000/api/demo/ndr", {
+        method: "POST",
+        headers: { cookie: sessionCookie, origin: "http://localhost:3000" },
+        body: JSON.stringify({
+          reason_code: "ADDRESS_ISSUE",
+          language: "hinglish",
+          customer_name: "Sandbox Two",
+        }),
+      }),
+    );
+    expect(secondRes.status).toBe(201);
+    const second = (await secondRes.json()) as { awb: string; conversationId: string; chatUrl: string };
+    const token2 = second.chatUrl.split("/c/")[1]!;
+
+    const secondChat = await getChat(
+      new NextRequest(`http://localhost:3000/api/chat/${token2}`),
+      { params: Promise.resolve({ token: token2 }) },
+    );
+    expect(secondChat.status).toBe(200);
+    const secondChatJson = (await secondChat.json()) as {
+      optedOut: boolean;
+      state: string;
+      messages: Array<{ body: string }>;
+    };
+    expect(secondChatJson.optedOut).toBe(false);
+    expect(secondChatJson.state).toBe("AWAITING_REPLY");
+    expect(secondChatJson.messages).toHaveLength(1);
+  });
 });
 
 // Keep imports referenced if needed

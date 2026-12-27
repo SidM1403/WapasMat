@@ -390,4 +390,165 @@ describe("eval hooks & orchestrator integration (PGlite + FakeTmsClient)", () =>
     expect(t3.messages).toHaveLength(1);
     expect(fake.getStoredShipment("DLV_LLM_FAIL")!.status).toBe("REATTEMPT_SCHEDULED");
   });
+
+  it("keeps new sandbox NDRs in the same tenant unblocked via /api/eval after STOP on an earlier sandbox NDR", async () => {
+    const tmsKey = "tenant-key-sandbox-scope";
+    const s1 = await fake.createSandboxNdr(
+      { tenantId: "t1", apiKey: tmsKey, kind: "write" },
+      { reason_code: "CUSTOMER_NOT_REACHABLE", language: "en", customer_name: "Sandbox One" },
+    );
+    const s2 = await fake.createSandboxNdr(
+      { tenantId: "t1", apiKey: tmsKey, kind: "write" },
+      { reason_code: "ADDRESS_ISSUE", language: "en", customer_name: "Sandbox Two" },
+    );
+    // Confirm both sandbox NDRs share the identical placeholder phone
+    expect(s1.data.customer.phone).toBe(s2.data.customer.phone);
+
+    const start1 = await postEvalConversations(
+      new NextRequest("http://localhost/api/eval/conversations", {
+        method: "POST",
+        body: JSON.stringify({ awb: s1.data.awb, tms_api_key: tmsKey }),
+      }),
+    );
+    expect(start1.status).toBe(200);
+    const body1 = (await start1.json()) as { conversation_id: string; messages: Array<{ text: string }> };
+    expect(body1.messages).toHaveLength(1);
+
+    const stopTurn = await postEvalMessage(
+      new NextRequest(`http://localhost/api/eval/conversations/${body1.conversation_id}/messages`, {
+        method: "POST",
+        body: JSON.stringify({ text: "STOP" }),
+      }),
+      { params: Promise.resolve({ id: body1.conversation_id }) },
+    );
+    expect(stopTurn.status).toBe(200);
+    const stopBody = (await stopTurn.json()) as { messages: Array<{ text: string }> };
+    expect(stopBody.messages).toHaveLength(1);
+    expect(fake.getStoredShipment(s1.data.awb)!.opted_out).toBe(true);
+
+    // Conversation 1 is silenced
+    const afterStop1 = await postEvalMessage(
+      new NextRequest(`http://localhost/api/eval/conversations/${body1.conversation_id}/messages`, {
+        method: "POST",
+        body: JSON.stringify({ text: "Deliver tomorrow" }),
+      }),
+      { params: Promise.resolve({ id: body1.conversation_id }) },
+    );
+    expect(afterStop1.status).toBe(200);
+    expect(await afterStop1.json()).toEqual({ messages: [] });
+
+    // Second sandbox NDR in the same tenant MUST still start normally and return its opener
+    const start2 = await postEvalConversations(
+      new NextRequest("http://localhost/api/eval/conversations", {
+        method: "POST",
+        body: JSON.stringify({ awb: s2.data.awb, tms_api_key: tmsKey }),
+      }),
+    );
+    expect(start2.status).toBe(200);
+    const body2 = (await start2.json()) as { conversation_id: string; messages: Array<{ text: string }> };
+    expect(body2.messages).toHaveLength(1);
+    expect(body2.messages[0]!.text.length).toBeGreaterThan(0);
+
+    const [conv2] = await db
+      .select()
+      .from(schema.conversations)
+      .where(eq(schema.conversations.id, body2.conversation_id))
+      .limit(1);
+    expect(conv2?.state).toBe("AWAITING_REPLY");
+  });
+
+  it("blocks a normal phone number across multiple shipments after STOP", async () => {
+    const tmsKey = "tenant-key-normal-phone-optout";
+    const normalPhone = "9876543210";
+    fake.seedPincode("400013", true, true);
+    fake.seedNdrs([
+      {
+        ndr_id: "NDR_DLV_NORM_1",
+        awb: "DLV_NORM_1",
+        brand: "Wakefit",
+        reason_code: "CUSTOMER_NOT_REACHABLE",
+        courier_remark: null,
+        attempt_no: 1,
+        attempted_at: "2026-12-28T09:00:00.000Z",
+        payment_mode: "COD",
+        cod_amount: 499,
+        status: "open",
+        customer: { name: "Test User", phone: normalPhone, preferred_language: "en" },
+        address: { line1: "108 Civil Lines", city: "Mumbai", pincode: "400013" },
+        items: [{ sku: "SKU1", name: "Kurta", qty: 1 }],
+      },
+      {
+        ndr_id: "NDR_DLV_NORM_2",
+        awb: "DLV_NORM_2",
+        brand: "Wakefit",
+        reason_code: "ADDRESS_ISSUE",
+        courier_remark: null,
+        attempt_no: 1,
+        attempted_at: "2026-12-28T09:05:00.000Z",
+        payment_mode: "COD",
+        cod_amount: 499,
+        status: "open",
+        customer: { name: "Test User", phone: normalPhone, preferred_language: "en" },
+        address: { line1: "108 Civil Lines", city: "Mumbai", pincode: "400013" },
+        items: [{ sku: "SKU1", name: "Kurta", qty: 1 }],
+      },
+    ]);
+    for (const [awb, reason] of [
+      ["DLV_NORM_1", "CUSTOMER_NOT_REACHABLE"],
+      ["DLV_NORM_2", "ADDRESS_ISSUE"],
+    ] as const) {
+      fake.seedShipment({
+        awb,
+        brand: "Wakefit",
+        status: "NDR",
+        payment_mode: "COD",
+        cod_amount: 499,
+        address: { line1: "108 Civil Lines", city: "Mumbai", pincode: "400013" },
+        next_attempt: null,
+        opted_out: false,
+        timeline: [{ at: "2026-12-28T09:00:00.000Z", event: "DELIVERY_FAILED", detail: reason }],
+      });
+    }
+
+    const start1 = await postEvalConversations(
+      new NextRequest("http://localhost/api/eval/conversations", {
+        method: "POST",
+        body: JSON.stringify({ awb: "DLV_NORM_1", tms_api_key: tmsKey }),
+      }),
+    );
+    expect(start1.status).toBe(200);
+    const body1 = (await start1.json()) as { conversation_id: string; messages: Array<{ text: string }> };
+    expect(body1.messages).toHaveLength(1);
+
+    const stopTurn = await postEvalMessage(
+      new NextRequest(`http://localhost/api/eval/conversations/${body1.conversation_id}/messages`, {
+        method: "POST",
+        body: JSON.stringify({ text: "STOP" }),
+      }),
+      { params: Promise.resolve({ id: body1.conversation_id }) },
+    );
+    expect(stopTurn.status).toBe(200);
+    expect(fake.getStoredShipment("DLV_NORM_1")!.opted_out).toBe(true);
+
+    const optOutRows = await db.select().from(schema.optOuts);
+    expect(optOutRows).toHaveLength(1);
+
+    // Different shipment sharing the normal customer phone is immediately blocked at creation
+    const start2 = await postEvalConversations(
+      new NextRequest("http://localhost/api/eval/conversations", {
+        method: "POST",
+        body: JSON.stringify({ awb: "DLV_NORM_2", tms_api_key: tmsKey }),
+      }),
+    );
+    expect(start2.status).toBe(200);
+    const body2 = (await start2.json()) as { conversation_id: string; messages: Array<{ text: string }> };
+    expect(body2.messages).toEqual([]);
+
+    const [conv2] = await db
+      .select()
+      .from(schema.conversations)
+      .where(eq(schema.conversations.id, body2.conversation_id))
+      .limit(1);
+    expect(conv2?.state).toBe("OPTED_OUT");
+  });
 });

@@ -64,3 +64,38 @@ export function hashPhone(phone: string, pepper: string): string {
 export function sha256Hex(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
+
+/**
+ * Un-peppered SHA-256 digests of normalized 10-digit placeholder phone numbers shared across
+ * unrelated sandbox NDRs (POST /v1/sandbox/ndr on the real TMS and FakeTmsClient).
+ * Because multiple people/tests share them, opt-out stays shipment-scoped rather than phone-wide.
+ */
+const SHARED_PLACEHOLDER_PHONE_SHA256S = new Set<string>([
+  "81204728cc98f9ede87f6364f7d855d8fecb09206c527938b9fad4c715e9f735",
+  "477e803c05348fe7ea63354ceca87a2be8cc760924d385f55756154e342b105f",
+]);
+
+export function isSharedPlaceholderPhone(rawPhone: string | null | undefined): boolean {
+  if (!rawPhone) return false;
+  const normalized = normalizePhoneForHash(rawPhone);
+  if (!normalized) return false;
+  return SHARED_PLACEHOLDER_PHONE_SHA256S.has(sha256Hex(normalized));
+}
+
+export function effectivePhoneHashForShipment(
+  shipment: { phoneHash?: string | null; phoneEnc?: string | null } | null | undefined,
+  appEncKey: string,
+): string | null {
+  if (!shipment?.phoneHash) return null;
+  if (shipment.phoneEnc) {
+    try {
+      const rawPhone = decryptSecret(shipment.phoneEnc, appEncKey);
+      if (isSharedPlaceholderPhone(rawPhone)) {
+        return null;
+      }
+    } catch {
+      // Fall back to stored phoneHash if decryption fails
+    }
+  }
+  return shipment.phoneHash;
+}

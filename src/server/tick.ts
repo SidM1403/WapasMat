@@ -11,7 +11,7 @@ import {
   tmsOperations,
 } from "@/db/schema";
 import { getReminderReply, renderVerifiedReply } from "@/engine/machine";
-import { decryptSecret } from "@/server/crypto";
+import { decryptSecret, effectivePhoneHashForShipment, isSharedPlaceholderPhone } from "@/server/crypto";
 import { extractSafeErrorFields, log } from "@/server/log";
 import { dbConvToEngineState, getCryptoAndTiming } from "@/server/orchestrator";
 import { sendOutbound } from "@/server/outbound";
@@ -170,7 +170,7 @@ export async function runTick(deps: TickDeps): Promise<TickResult> {
       if (!claimed) continue;
 
       const [shipment] = await deps.db
-        .select({ phoneHash: shipments.phoneHash })
+        .select({ phoneHash: shipments.phoneHash, phoneEnc: shipments.phoneEnc })
         .from(shipments)
         .where(eq(shipments.id, claimed.shipmentId))
         .limit(1);
@@ -179,7 +179,7 @@ export async function runTick(deps: TickDeps): Promise<TickResult> {
       const sent = await sendOutbound(deps.db, {
         tenantId: claimed.tenantId,
         conversationId: claimed.id,
-        phoneHash: shipment?.phoneHash ?? null,
+        phoneHash: effectivePhoneHashForShipment(shipment, appEncKey),
         sender: "bot",
         body: rem.text,
         templateKey: rem.template_key,
@@ -264,13 +264,14 @@ export async function runTick(deps: TickDeps): Promise<TickResult> {
         .onConflictDoNothing({ target: timelineEvents.dedupeKey });
     }
 
-    // 3. Pending opt-outs for primary tenant (eval tenants finish existing ops in step 4)
-    const optedOutRows = await deps.db
+    // 3. Pending opt-outs for primary tenant (phone-level for real numbers + shipment-scoped for placeholder numbers)
+    const phoneOptedOutRows = await deps.db
       .select({
         tenantId: optOuts.tenantId,
         conversationId: optOuts.conversationId,
         shipmentId: shipments.id,
         awb: shipments.awb,
+        phoneEnc: shipments.phoneEnc,
         ndrEventId: ndrEvents.id,
         apiKeyEnc: tenants.apiKeyEnc,
       })
@@ -283,6 +284,59 @@ export async function runTick(deps: TickDeps): Promise<TickResult> {
       .innerJoin(ndrEvents, eq(ndrEvents.shipmentId, shipments.id))
       .where(eq(tenants.isPrimary, true))
       .limit(20);
+
+    const convOptedOutRows = await deps.db
+      .select({
+        tenantId: conversations.tenantId,
+        conversationId: conversations.id,
+        shipmentId: shipments.id,
+        awb: shipments.awb,
+        ndrEventId: conversations.ndrEventId,
+        apiKeyEnc: tenants.apiKeyEnc,
+      })
+      .from(conversations)
+      .innerJoin(tenants, eq(conversations.tenantId, tenants.id))
+      .innerJoin(shipments, eq(conversations.shipmentId, shipments.id))
+      .where(
+        and(
+          eq(tenants.isPrimary, true),
+          eq(conversations.channel, "web"),
+          eq(conversations.state, "OPTED_OUT"),
+        ),
+      )
+      .limit(20);
+
+    const seenOptOutNdrIds = new Set<string>();
+    const optedOutRows: Array<{
+      tenantId: string;
+      conversationId: string | null;
+      shipmentId: string;
+      awb: string;
+      ndrEventId: string;
+      apiKeyEnc: string;
+    }> = [];
+
+    for (const row of phoneOptedOutRows) {
+      if (row.phoneEnc) {
+        try {
+          if (isSharedPlaceholderPhone(decryptSecret(row.phoneEnc, appEncKey))) {
+            continue;
+          }
+        } catch {
+          // ignore decrypt errors
+        }
+      }
+      if (!seenOptOutNdrIds.has(row.ndrEventId)) {
+        seenOptOutNdrIds.add(row.ndrEventId);
+        optedOutRows.push(row);
+      }
+    }
+    for (const row of convOptedOutRows) {
+      if (!seenOptOutNdrIds.has(row.ndrEventId)) {
+        seenOptOutNdrIds.add(row.ndrEventId);
+        optedOutRows.push(row);
+      }
+    }
 
     for (const row of optedOutRows) {
       if (now().getTime() >= deadlineMs - 8_000) break;
@@ -337,6 +391,7 @@ export async function runTick(deps: TickDeps): Promise<TickResult> {
         op: tmsOperations,
         awb: shipments.awb,
         phoneHash: shipments.phoneHash,
+        phoneEnc: shipments.phoneEnc,
         apiKeyEnc: tenants.apiKeyEnc,
       })
       .from(tmsOperations)
@@ -466,7 +521,7 @@ export async function runTick(deps: TickDeps): Promise<TickResult> {
                 await sendOutbound(deps.db, {
                   tenantId: conv.tenantId,
                   conversationId: conv.id,
-                  phoneHash: item.phoneHash,
+                  phoneHash: effectivePhoneHashForShipment(item, appEncKey),
                   sender: "bot",
                   body: verified.reply.text,
                   templateKey: verified.reply.template_key,

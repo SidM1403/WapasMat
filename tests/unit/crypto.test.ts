@@ -1,6 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { decryptSecret, encryptSecret, hashPhone, sha256Hex } from "@/server/crypto";
+import {
+  decryptSecret,
+  effectivePhoneHashForShipment,
+  encryptSecret,
+  hashPhone,
+  isSharedPlaceholderPhone,
+  sha256Hex,
+} from "@/server/crypto";
 
 describe("crypto helpers", () => {
   const hexKey = randomBytes(32).toString("hex");
@@ -51,5 +58,23 @@ describe("crypto helpers", () => {
     expect(sha256Hex("abc")).toBe(
       "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
     );
+  });
+
+  it("treats shared sandbox placeholder phones as non-identifying while keeping normal hashes", () => {
+    expect(isSharedPlaceholderPhone("9800001521")).toBe(true);
+    expect(isSharedPlaceholderPhone("+91 98000-01521")).toBe(true);
+    expect(isSharedPlaceholderPhone("9876543210")).toBe(false);
+
+    const placeholderEnc = encryptSecret("9800001521", hexKey);
+    const placeholderHash = hashPhone("9800001521", pepper);
+    expect(
+      effectivePhoneHashForShipment({ phoneHash: placeholderHash, phoneEnc: placeholderEnc }, hexKey),
+    ).toBeNull();
+
+    const normalEnc = encryptSecret("9876543210", hexKey);
+    const normalHash = hashPhone("9876543210", pepper);
+    expect(
+      effectivePhoneHashForShipment({ phoneHash: normalHash, phoneEnc: normalEnc }, hexKey),
+    ).toBe(normalHash);
   });
 });
