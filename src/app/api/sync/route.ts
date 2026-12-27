@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
     const res = await syncNdrPages(
       { db, tms },
       tenant,
-      { maxPages: 3, deadlineMs: Date.now() + 25_000, forceStartFromPage1: true },
+      { maxPages: 3, deadlineMs: Date.now() + 25_000 },
     );
     const statusRow = await getPrimarySyncStatus(db);
 

@@ -10,7 +10,12 @@ import type { DbClient } from "@/db/client";
 import * as schema from "@/db/schema";
 import { createSessionToken, SESSION_COOKIE_NAME } from "@/server/auth";
 import { hashPhone } from "@/server/crypto";
-import { processConversationTurn, startOrReuseEvalConversation } from "@/server/orchestrator";
+import {
+  processConversationTurn,
+  startConversationForNdr,
+  startOrReuseEvalConversation,
+  upsertNdrAndShipment,
+} from "@/server/orchestrator";
 import { runTick } from "@/server/tick";
 import { FakeTmsClient } from "@/tms/fake";
 import type { TmsNdrItem, TmsShipment } from "@/tms/schemas";
@@ -95,6 +100,7 @@ function makeNdr(
   phone: string,
   reasonCode = "CUSTOMER_NOT_REACHABLE",
   preferredLanguage: string | null = "en",
+  attemptedAt = "2026-12-28T09:00:00.000Z",
 ): { ndr: TmsNdrItem; shipment: TmsShipment } {
   const ndr: TmsNdrItem = {
     ndr_id: `NDR_${awb}`,
@@ -103,7 +109,7 @@ function makeNdr(
     reason_code: reasonCode,
     courier_remark: "Phone switched off",
     attempt_no: 1,
-    attempted_at: "2026-12-28T09:00:00.000Z",
+    attempted_at: attemptedAt,
     payment_mode: "COD",
     cod_amount: 499,
     status: "open",
@@ -155,26 +161,44 @@ describe("Phase P6: sync, webhook, tick, advisory lock & STOP isolation", () => 
     fake.seedNdrs([item.ndr]);
     fake.seedShipment(item.shipment);
 
-    const started = await startOrReuseEvalConversation(
-      {
-        db,
-        tms: fake,
-        now: () => startAt,
-        appEncKey: TEST_ENC_KEY,
-        hashPepper: TEST_PEPPER,
-        reminderDelayMinutes: 2,
-        escalateAfterMinutes: 4,
-      },
-      { awb: "DLV_TICK_1", tmsApiKey: TEST_PRIMARY_KEY },
-    );
-
-    // Ensure primary tenant + mark initial sync completed so tick syncs cleanly without side-starting extra convs
-    const primary = await ensurePrimaryTenant(db, { tmsApiKey: TEST_PRIMARY_KEY, appEncKey: TEST_ENC_KEY });
+    const primary = await ensurePrimaryTenant(db, {
+      tmsApiKey: TEST_PRIMARY_KEY,
+      appEncKey: TEST_ENC_KEY,
+      now: () => startAt,
+    });
     expect(primary).not.toBeNull();
     await db
       .update(schema.syncState)
       .set({ lastCompletedAt: startAt })
       .where(eq(schema.syncState.tenantId, primary!.id));
+
+    const upserted = await upsertNdrAndShipment(db, {
+      tenantId: primary!.id,
+      ndrItem: item.ndr,
+      tmsShipment: item.shipment,
+      appEncKey: TEST_ENC_KEY,
+      hashPepper: TEST_PEPPER,
+      now: startAt,
+      source: "webhook",
+    });
+
+    const started = await startConversationForNdr(
+      {
+        db,
+        appEncKey: TEST_ENC_KEY,
+        hashPepper: TEST_PEPPER,
+        reminderDelayMinutes: 2,
+        escalateAfterMinutes: 4,
+      },
+      {
+        tenantId: primary!.id,
+        shipment: upserted.shipment,
+        ndrEvent: upserted.ndrEvent,
+        channel: "web",
+        actor: "webhook",
+        now: startAt,
+      },
+    );
 
     // At +3 minutes (past reminderDueAt=2m, before escalateAt=4m), run two ticks concurrently!
     const reminderTime = new Date(startAt.getTime() + 3 * 60_000);
@@ -206,7 +230,7 @@ describe("Phase P6: sync, webhook, tick, advisory lock & STOP isolation", () => 
     const reminderMsgs = await db
       .select()
       .from(schema.messages)
-      .where(eq(schema.messages.conversationId, started.conversation_id));
+      .where(eq(schema.messages.conversationId, started.conversationId));
     expect(reminderMsgs).toHaveLength(2); // 1 opener + exactly 1 reminder
 
     // At +5 minutes (past escalateAt=4m), tick escalates unanswered conversation
@@ -226,9 +250,126 @@ describe("Phase P6: sync, webhook, tick, advisory lock & STOP isolation", () => 
     const [conv] = await db
       .select()
       .from(schema.conversations)
-      .where(eq(schema.conversations.id, started.conversation_id));
+      .where(eq(schema.conversations.id, started.conversationId));
     expect(conv?.state).toBe("ESCALATED");
     expect(conv?.escalationReason).toBe("no_reply");
+  });
+
+  it("ignores eval tenants for background sync, reminders, and escalations except finishing their own pending writes", async () => {
+    const startAt = new Date("2026-12-28T10:00:00+05:30");
+    const primary = (await ensurePrimaryTenant(db, {
+      tmsApiKey: TEST_PRIMARY_KEY,
+      appEncKey: TEST_ENC_KEY,
+      now: () => startAt,
+    }))!;
+    await db
+      .update(schema.syncState)
+      .set({ lastCompletedAt: startAt })
+      .where(eq(schema.syncState.tenantId, primary.id));
+
+    const evalItem = makeNdr("DLV_EVAL_ISOLATED", "9800000099");
+    fake.seedNdrs([evalItem.ndr]);
+    fake.seedShipment(evalItem.shipment);
+
+    const evalConv = await startOrReuseEvalConversation(
+      {
+        db,
+        tms: fake,
+        now: () => startAt,
+        appEncKey: TEST_ENC_KEY,
+        hashPepper: TEST_PEPPER,
+        reminderDelayMinutes: 2,
+        escalateAfterMinutes: 4,
+      },
+      { awb: "DLV_EVAL_ISOLATED", tmsApiKey: "eval-sandbox-key-only" },
+    );
+    fake.calls = [];
+
+    // Spy on which tenantIds hit TMS during tick
+    const seenTmsTenantIds: string[] = [];
+    const origListNdrs = fake.listNdrs.bind(fake);
+    const listSpy = vi.spyOn(fake, "listNdrs").mockImplementation((ctx, params) => {
+      seenTmsTenantIds.push(ctx.tenantId);
+      return origListNdrs(ctx, params);
+    });
+
+    // Past both reminder (2m) and escalate (4m) windows: tick must send 0 reminders, 0 escalations, and sync only primary!
+    const later = new Date(startAt.getTime() + 6 * 60_000);
+    const res1 = await runTick({
+      db,
+      tms: fake,
+      pgSql: null,
+      now: () => later,
+      appEncKey: TEST_ENC_KEY,
+      hashPepper: TEST_PEPPER,
+      tmsApiKey: TEST_PRIMARY_KEY,
+      maxSyncPages: 1,
+    });
+    expect(res1.reminders).toBe(0);
+    expect(res1.escalations).toBe(0);
+    expect(seenTmsTenantIds).toEqual([primary.id]);
+
+    const evalMsgs = await db
+      .select()
+      .from(schema.messages)
+      .where(eq(schema.messages.conversationId, evalConv.conversation_id));
+    expect(evalMsgs).toHaveLength(1); // Only initial opener, zero background reminders
+
+    listSpy.mockRestore();
+
+    // Now simulate an eval tenant having its own pending `unknown` TMS operation -> tick reconciles it!
+    const [evalConvRow] = await db
+      .select()
+      .from(schema.conversations)
+      .where(eq(schema.conversations.id, evalConv.conversation_id));
+    await db
+      .update(schema.conversations)
+      .set({
+        state: "EXECUTING",
+        pendingAction: { type: "reattempt", payload: { date: "2026-12-29", slot: "morning", note: "" } },
+      })
+      .where(eq(schema.conversations.id, evalConvRow!.id));
+
+    const updatedShip = fake.getStoredShipment("DLV_EVAL_ISOLATED")!;
+    updatedShip.status = "REATTEMPT_SCHEDULED";
+    updatedShip.next_attempt = { date: "2026-12-29", slot: "morning" };
+    fake.seedShipment(updatedShip);
+
+    await db.insert(schema.tmsOperations).values({
+      tenantId: evalConvRow!.tenantId,
+      shipmentId: evalConvRow!.shipmentId,
+      ndrEventId: evalConvRow!.ndrEventId,
+      conversationId: evalConvRow!.id,
+      opType: "reattempt",
+      opClass: "disposition",
+      payload: { date: "2026-12-29", slot: "morning", note: "" },
+      idempotencyKey: "eval-pending-write-key",
+      status: "unknown",
+      attempts: 1,
+      attemptLog: [],
+      requestedBy: "bot",
+      nextRetryAt: new Date(later.getTime() - 1000),
+      createdAt: later,
+      updatedAt: later,
+    });
+
+    const res2 = await runTick({
+      db,
+      tms: fake,
+      pgSql: null,
+      now: () => new Date(later.getTime() + 5000),
+      appEncKey: TEST_ENC_KEY,
+      hashPepper: TEST_PEPPER,
+      tmsApiKey: TEST_PRIMARY_KEY,
+      maxSyncPages: 0,
+    });
+    expect(res2.reconciled).toBe(1);
+
+    const [doneConv] = await db
+      .select()
+      .from(schema.conversations)
+      .where(eq(schema.conversations.id, evalConv.conversation_id));
+    expect(doneConv?.state).toBe("RESOLVED");
   });
 
   it("skips tick execution immediately when advisory lock is already held", async () => {
@@ -257,9 +398,11 @@ describe("Phase P6: sync, webhook, tick, advisory lock & STOP isolation", () => 
     expect(released).toBe(true);
   });
 
-  it("backfill never starts conversations while newly arrived NDRs do, and cursor saves per page", async () => {
-    const backfillA = makeNdr("DLV_BF_1", "9800000011");
-    const backfillB = makeNdr("DLV_BF_2", "9800000012");
+  it("backfill never starts conversations (even if a historical item surfaces after backfill ends) while newly arrived NDRs do", async () => {
+    const syncStart = new Date("2026-12-28T10:00:00+05:30");
+    // Historical events created before primary tenant existed
+    const backfillA = makeNdr("DLV_BF_1", "9800000011", "CUSTOMER_NOT_REACHABLE", "en", "2026-12-26T09:00:00.000Z");
+    const backfillB = makeNdr("DLV_BF_2", "9800000012", "CUSTOMER_NOT_REACHABLE", "en", "2026-12-27T09:00:00.000Z");
     fake.seedNdrs([backfillA.ndr, backfillB.ndr]);
     fake.seedShipment(backfillA.shipment);
     fake.seedShipment(backfillB.shipment);
@@ -267,6 +410,7 @@ describe("Phase P6: sync, webhook, tick, advisory lock & STOP isolation", () => 
     const primary = await ensurePrimaryTenant(db, {
       tmsApiKey: TEST_PRIMARY_KEY,
       appEncKey: TEST_ENC_KEY,
+      now: () => syncStart,
     });
     expect(primary).not.toBeNull();
 
@@ -275,7 +419,7 @@ describe("Phase P6: sync, webhook, tick, advisory lock & STOP isolation", () => 
       {
         db,
         tms: fake,
-        now: () => new Date("2026-12-28T10:00:00+05:30"),
+        now: () => syncStart,
         appEncKey: TEST_ENC_KEY,
         hashPepper: TEST_PEPPER,
       },
@@ -290,23 +434,27 @@ describe("Phase P6: sync, webhook, tick, advisory lock & STOP isolation", () => 
     const convsAfterBackfill = await db.select().from(schema.conversations);
     expect(convsAfterBackfill).toHaveLength(0);
 
-    // Newly arrived NDR in subsequent cycle DOES start outreach!
-    const newlyArrived = makeNdr("DLV_NEW_3", "9800000013");
-    fake.seedNdrs([backfillA.ndr, backfillB.ndr, newlyArrived.ndr]);
+    // Cycle 2 (after backfill completed):
+    // - lateBackfill has attempted_at BEFORE tenant creation (e.g. shifted across pages) -> must NOT start outreach
+    // - newlyArrived has attempted_at AFTER tenant creation -> MUST start outreach
+    const lateBackfill = makeNdr("DLV_BF_LATE", "9800000014", "CUSTOMER_NOT_REACHABLE", "en", "2026-12-27T18:00:00.000Z");
+    const newlyArrived = makeNdr("DLV_NEW_3", "9800000013", "CUSTOMER_NOT_REACHABLE", "en", "2026-12-28T05:00:00.000Z");
+    fake.seedNdrs([backfillA.ndr, backfillB.ndr, lateBackfill.ndr, newlyArrived.ndr]);
+    fake.seedShipment(lateBackfill.shipment);
     fake.seedShipment(newlyArrived.shipment);
 
     const incRes = await syncNdrPages(
       {
         db,
         tms: fake,
-        now: () => new Date("2026-12-28T10:02:00+05:30"),
+        now: () => new Date("2026-12-28T10:35:00+05:30"),
         appEncKey: TEST_ENC_KEY,
         hashPepper: TEST_PEPPER,
       },
       primary!,
       { maxPages: 5 },
     );
-    expect(incRes.upserted).toBe(3);
+    expect(incRes.upserted).toBe(4);
     expect(incRes.outreachStarted).toBe(1);
 
     const convsAfterInc = await db.select().from(schema.conversations);

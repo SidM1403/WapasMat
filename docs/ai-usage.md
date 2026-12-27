@@ -107,3 +107,13 @@ Tracks AI assistance used during WapasMat development.
 - **Verification:**
   - Registered TMS webhook for primary tenant (`15c775c9-1968-4024-a413-f94a4d1589dd`) against `https://wapasmat.vercel.app` (`200`, `228 ms`).
   - Ran `pnpm typecheck`, `pnpm lint`, and `pnpm test`.
+
+
+## 2026-12-27 — Phase 6 Isolation & Backfill Guard Hardening
+- **Tool/Model:** Antigravity agent (Gemini)
+- **Work done:**
+  - Scoped `runTick` reminders, escalations, and `opt_outs` catch-up scans in `src/server/tick.ts` strictly to primary-tenant (`is_primary = true`) `web` conversations so `/api/eval` tenants never receive background TMS syncs or auto-messages while still reconciling their own pending `tms_operations`.
+  - Updated `src/tms/sync.ts` (`ensurePrimaryTenant` clock support, `tenant.isPrimary` check, and `ndrEvent.attemptedAt >= tenant.createdAt` watermark check) so late-surfacing historical backfilled events never trigger automatic outreach even after initial backfill finishes (`lastCompletedAt` set).
+  - Updated `src/app/api/sync/route.ts` to resume `next_page` rather than forcing page 1 mid-backfill.
+  - Added integration coverage in `tests/integration/sync-tick-webhook.test.ts` verifying `/api/eval` tenant isolation during `runTick` and historical backfill suppression after backfill completes.
+- **Verification:** Ran `pnpm typecheck`, `pnpm lint`, and `pnpm test`.

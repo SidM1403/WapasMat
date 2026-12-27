@@ -127,13 +127,16 @@ export async function runTick(deps: TickDeps): Promise<TickResult> {
     getCryptoAndTiming(deps);
 
   try {
-    // 1. Atomic single reminders (WHERE reminder_sent_at IS NULL)
+    // 1. Atomic single reminders (primary tenant web conversations only, WHERE reminder_sent_at IS NULL)
     const reminderNow = now();
     const reminderCandidates = await deps.db
       .select({ id: conversations.id })
       .from(conversations)
+      .innerJoin(tenants, eq(conversations.tenantId, tenants.id))
       .where(
         and(
+          eq(tenants.isPrimary, true),
+          eq(conversations.channel, "web"),
           eq(conversations.state, "AWAITING_REPLY"),
           eq(conversations.mode, "ai"),
           isNull(conversations.reminderSentAt),
@@ -201,13 +204,16 @@ export async function runTick(deps: TickDeps): Promise<TickResult> {
       }
     }
 
-    // 2. Escalate unanswered conversations past escalate_at
+    // 2. Escalate unanswered conversations past escalate_at (primary tenant web conversations only)
     const escalateNow = now();
     const escalateCandidates = await deps.db
       .select({ id: conversations.id })
       .from(conversations)
+      .innerJoin(tenants, eq(conversations.tenantId, tenants.id))
       .where(
         and(
+          eq(tenants.isPrimary, true),
+          eq(conversations.channel, "web"),
           inArray(conversations.state, ["AWAITING_REPLY", "COLLECTING"]),
           eq(conversations.mode, "ai"),
           isNotNull(conversations.reminderSentAt),
@@ -258,7 +264,7 @@ export async function runTick(deps: TickDeps): Promise<TickResult> {
         .onConflictDoNothing({ target: timelineEvents.dedupeKey });
     }
 
-    // 3. Pending opt-outs (opt_outs rows with no active/succeeded TMS opt_out operation)
+    // 3. Pending opt-outs for primary tenant (eval tenants finish existing ops in step 4)
     const optedOutRows = await deps.db
       .select({
         tenantId: optOuts.tenantId,
@@ -275,6 +281,7 @@ export async function runTick(deps: TickDeps): Promise<TickResult> {
         and(eq(shipments.tenantId, optOuts.tenantId), eq(shipments.phoneHash, optOuts.phoneHash)),
       )
       .innerJoin(ndrEvents, eq(ndrEvents.shipmentId, shipments.id))
+      .where(eq(tenants.isPrimary, true))
       .limit(20);
 
     for (const row of optedOutRows) {
@@ -483,6 +490,7 @@ export async function runTick(deps: TickDeps): Promise<TickResult> {
       const primaryTenant = await ensurePrimaryTenant(deps.db, {
         tmsApiKey: deps.tmsApiKey,
         appEncKey,
+        now,
       });
 
       if (primaryTenant) {

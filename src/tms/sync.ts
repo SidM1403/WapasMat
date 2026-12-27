@@ -49,8 +49,9 @@ export async function getPrimaryTenant(db: DbClient): Promise<TenantRow | null> 
  */
 export async function ensurePrimaryTenant(
   db: DbClient,
-  options: { tmsApiKey?: string; appEncKey?: string } = {},
+  options: { tmsApiKey?: string; appEncKey?: string; now?: () => Date } = {},
 ): Promise<TenantRow | null> {
+  const now = options.now ?? (() => new Date());
   const existing = await getPrimaryTenant(db);
   let tmsApiKey = (options.tmsApiKey ?? "").trim();
   if (!tmsApiKey) {
@@ -118,6 +119,7 @@ export async function ensurePrimaryTenant(
         apiKeyEnc,
         isPrimary: true,
         webhookSecret,
+        createdAt: now(),
       })
       .onConflictDoNothing({ target: tenants.apiKeyHash })
       .returning();
@@ -251,7 +253,18 @@ export async function syncNdrPages(
         upserted += 1;
 
         const isOpen = (ndrItem.status ?? "open") === "open";
-        if (!isBackfillCycle && res.ndrInserted && isOpen && outreachStarted < maxOutreach) {
+        const isPostTenantArrival =
+          !tenant.createdAt ||
+          (res.ndrEvent.attemptedAt !== null &&
+            res.ndrEvent.attemptedAt.getTime() >= tenant.createdAt.getTime());
+        if (
+          tenant.isPrimary &&
+          !isBackfillCycle &&
+          res.ndrInserted &&
+          isOpen &&
+          isPostTenantArrival &&
+          outreachStarted < maxOutreach
+        ) {
           const started = await startConversationForNdr(
             {
               db: deps.db,
