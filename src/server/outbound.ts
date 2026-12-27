@@ -12,6 +12,7 @@ export interface SendOutboundInput {
   sender: OutboundSender;
   body: string;
   templateKey?: string | null;
+  clientMsgId?: string | null;
   allowOptOutAck?: boolean;
   now?: Date;
 }
@@ -74,6 +75,7 @@ export async function sendOutbound(
         direction: "outbound",
         sender: input.sender,
         body: input.body,
+        clientMsgId: input.clientMsgId ?? null,
         templateKey: input.templateKey ?? null,
         createdAt: now,
       })

@@ -117,3 +117,15 @@ Tracks AI assistance used during WapasMat development.
   - Updated `src/app/api/sync/route.ts` to resume `next_page` rather than forcing page 1 mid-backfill.
   - Added integration coverage in `tests/integration/sync-tick-webhook.test.ts` verifying `/api/eval` tenant isolation during `runTick` and historical backfill suppression after backfill completes.
 - **Verification:** Ran `pnpm typecheck`, `pnpm lint`, and `pnpm test`.
+
+
+## 2026-12-27 — Phase 7 (Console & Customer Chat)
+- **Tool/Model:** Antigravity agent (Gemini)
+- **Work done:**
+  - Extended `src/tms/{schemas,client,fake}.ts` with `createSandboxNdr` (`POST /v1/sandbox/ndr`) and `src/server/outbound.ts` with `clientMsgId` persistence.
+  - Extended `src/server/orchestrator.ts` to store AES-256-GCM encrypted `_chatTokenEnc` and single-use `_simulateLostResponseOnce` flags in `conversations.slots` (stripped cleanly from pure `EngineState`), consumed on the conversation's first TMS write and labelled as `simulation` in `timeline_events`.
+  - Implemented `src/server/session-server.ts`, `src/server/http-helpers.ts`, `src/server/console-actions.ts`, `src/server/console-queries.ts`, and `src/server/metrics.ts` (real SQL aggregates following F11 definitions).
+  - Implemented API routes: `/api/auth/{login,logout}`, `/api/shipments`, `/api/shipments/[id]` (`?refresh=true`), `/api/shipments/[id]/outreach`, `/api/outreach/batch`, `/api/demo/ndr`, `/api/chat/[token]`, `/api/chat/[token]/messages`, `/api/conversations/[id]`, `/api/conversations/[id]/{takeover,release,messages,actions,close}`, and `/api/metrics`.
+  - Built WapasMat UI surfaces: `/login`, `/queue` (server-side filters, "Needs you" tab first, Create test NDR modal with "Simulate lost response" checkbox, Sync TMS, batch outreach), `/shipments/[id]` (knock trail, conversation + human takeover/release/close, validated agent actions, masked customer panel, TMS proof panel, append-only timeline with `SIMULATION` badges), `/c/[token]` (360 px mobile layout, Devanagari & Tamil fonts, 2 s visibility-aware polling, `clientMsgId` retry), and `/overview` (SQL metrics, funnel, outcomes by reason, writes needing attention, sync health); skipped Settings and Eval report screens as instructed.
+  - Added integration tests (`tests/integration/console-api.test.ts`), `playwright.config.ts`, and Playwright E2E spec (`tests/e2e/demo-flow.spec.ts`); updated `CHECKLIST.md` (`[x] P7`, `[x] F2`, `[x] F3`, `[x] F6`, `[x] F8`, `[x] F9`, `[x] F10`, `[x] F11`, `[x] F14`).
+- **Verification:** Ran `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm build`.

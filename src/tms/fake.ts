@@ -1,5 +1,6 @@
 import {
   type AddressPayload,
+  type CreateSandboxNdrPayload,
   type OptOutPayload,
   type PaymentModePayload,
   type ReattemptPayload,
@@ -29,6 +30,7 @@ export type FakeFaultTarget =
   | "rto"
   | "opt_out"
   | "webhook"
+  | "sandbox_ndr"
   | "any";
 
 export type FakeFault =
@@ -361,5 +363,58 @@ export class FakeTmsClient implements TmsClient {
     this.webhooks.push({ tenantId: ctx.tenantId, url });
     this.calls.push({ op: "webhook", outcome: "ok" });
     return { data: { ok: true, url }, meta: this.okMeta() };
+  }
+
+  async createSandboxNdr(
+    _ctx: TmsRequestContext,
+    payload: CreateSandboxNdrPayload,
+  ): Promise<{ data: TmsNdrItem; meta: TmsCallMeta }> {
+    this.throwPreApplyFaultIfQueued("sandbox_ndr");
+    const seq = this.ndrs.length + 1;
+    const suffix = String(seq).padStart(4, "0");
+    const awb = `DLVS_DEMO_${suffix}`;
+    const ndrId = `NDRS_DEMO_${suffix}`;
+    const nowIso = this.now().toISOString();
+    const remark =
+      payload.reason_code === "ADDRESS_ISSUE"
+        ? "Phone switched off, no answer at door"
+        : "Phone switched off, no answer at door";
+
+    const ndr: TmsNdrItem = {
+      ndr_id: ndrId,
+      awb,
+      brand: "Wakefit",
+      reason_code: payload.reason_code,
+      courier_remark: remark,
+      attempt_no: 2,
+      attempted_at: nowIso,
+      payment_mode: "COD",
+      cod_amount: 499,
+      status: "open",
+      customer: {
+        name: payload.customer_name,
+        phone: `980000${suffix}`,
+        preferred_language: payload.language,
+      },
+      address: { line1: "10 Demo Street", city: "Mumbai", pincode: "400013" },
+      items: [{ sku: "SKU100", name: "Pillow", qty: 1 }],
+    };
+
+    const shipment: TmsShipment = {
+      awb,
+      brand: "Wakefit",
+      status: "NDR",
+      payment_mode: "COD",
+      cod_amount: 499,
+      address: { line1: "10 Demo Street", city: "Mumbai", pincode: "400013" },
+      next_attempt: null,
+      opted_out: false,
+      timeline: [{ at: nowIso, event: "DELIVERY_FAILED", detail: payload.reason_code }],
+    };
+
+    this.ndrs.push(ndr);
+    this.shipments.set(awb, shipment);
+    this.calls.push({ op: "sandbox_ndr", awb, outcome: "ok" });
+    return { data: structuredClone(ndr), meta: this.okMeta() };
   }
 }

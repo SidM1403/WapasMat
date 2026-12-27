@@ -11,6 +11,8 @@ import {
 import {
   addressPayloadSchema,
   type AddressPayload,
+  createSandboxNdrPayloadSchema,
+  type CreateSandboxNdrPayload,
   optOutPayloadSchema,
   type OptOutPayload,
   paymentModePayloadSchema,
@@ -34,6 +36,8 @@ import {
   type TmsRequestContext,
   type TmsShipment,
   tmsShipmentSchema,
+  type TmsNdrItem,
+  tmsNdrItemSchema,
   type TmsWebhookResponse,
   tmsWebhookResponseSchema,
   type TmsWriteResponse,
@@ -410,6 +414,21 @@ export class HttpTmsClient implements TmsClient {
       "/v1/webhooks",
       tmsWebhookResponseSchema,
       { body: { url } },
+    );
+  }
+
+  async createSandboxNdr(
+    ctx: TmsRequestContext,
+    payload: CreateSandboxNdrPayload,
+  ): Promise<{ data: TmsNdrItem; meta: TmsCallMeta }> {
+    const body = createSandboxNdrPayloadSchema.parse(payload);
+    return this.requestOnce(
+      ctx,
+      ctx.kind ?? "write",
+      "POST",
+      "/v1/sandbox/ndr",
+      tmsNdrItemSchema,
+      { body },
     );
   }
 }

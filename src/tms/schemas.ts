@@ -128,6 +128,13 @@ export const tmsErrorResponseSchema = z
   .passthrough();
 export type TmsErrorResponse = z.infer<typeof tmsErrorResponseSchema>;
 
+export const createSandboxNdrPayloadSchema = z.object({
+  reason_code: z.string().min(1),
+  language: z.string().min(1),
+  customer_name: z.string().min(1).max(120),
+});
+export type CreateSandboxNdrPayload = z.infer<typeof createSandboxNdrPayloadSchema>;
+
 export const tmsWebhookResponseSchema = z.object({}).passthrough();
 export type TmsWebhookResponse = z.infer<typeof tmsWebhookResponseSchema>;
 
@@ -234,6 +241,11 @@ export interface TmsClient {
     ctx: TmsRequestContext,
     url: string,
   ): Promise<{ data: TmsWebhookResponse; meta: TmsCallMeta }>;
+
+  createSandboxNdr(
+    ctx: TmsRequestContext,
+    payload: CreateSandboxNdrPayload,
+  ): Promise<{ data: TmsNdrItem; meta: TmsCallMeta }>;
 }
 
 export class TmsError extends Error {

@@ -340,10 +340,17 @@ export async function startConversationForNdr(
     channel: "web" | "eval";
     actor: string;
     reuseActiveOnly?: boolean;
+    simulateLostResponseOnce?: boolean;
     now: Date;
   },
-): Promise<{ conversationId: string; created: boolean; optedOut: boolean; messages: Array<{ text: string }> }> {
-  const { reminderDelayMinutes, escalateAfterMinutes } = getCryptoAndTiming(deps);
+): Promise<{
+  conversationId: string;
+  created: boolean;
+  optedOut: boolean;
+  chatUrl?: string;
+  messages: Array<{ text: string }>;
+}> {
+  const { appEncKey, reminderDelayMinutes, escalateAfterMinutes } = getCryptoAndTiming(deps);
   const { tenantId, shipment, ndrEvent, channel, actor, now: currentNow } = input;
 
   // Check local or TMS opt-out
@@ -391,6 +398,7 @@ export async function startConversationForNdr(
       conversationId: existing.id,
       created: false,
       optedOut: false,
+      chatUrl: decryptChatUrlFromSlots(existing.slots, appEncKey) ?? undefined,
       messages: existingOutbound[0] ? [{ text: existingOutbound[0].body }] : [],
     };
   }
@@ -421,7 +429,9 @@ export async function startConversationForNdr(
     return { conversationId: convId, created: Boolean(optedConv), optedOut: true, messages: [] };
   }
 
-  const chatTokenHash = channel === "web" ? sha256Hex(randomBytes(24).toString("base64url")) : null;
+  const rawChatToken = channel === "web" ? randomBytes(24).toString("base64url") : null;
+  const chatTokenHash = rawChatToken ? sha256Hex(rawChatToken) : null;
+  const chatTokenEnc = rawChatToken ? encryptSecret(rawChatToken, appEncKey) : null;
   const reminderDueAt = new Date(currentNow.getTime() + reminderDelayMinutes * 60_000);
   const escalateAt = new Date(currentNow.getTime() + escalateAfterMinutes * 60_000);
 
@@ -435,7 +445,12 @@ export async function startConversationForNdr(
       state: initState.state,
       mode: "ai",
       language: initState.language,
-      slots: { ...initState.slots, last_question: initState.last_question },
+      slots: {
+        ...initState.slots,
+        last_question: initState.last_question,
+        ...(chatTokenEnc ? { _chatTokenEnc: chatTokenEnc } : {}),
+        ...(input.simulateLostResponseOnce ? { _simulateLostResponseOnce: true } : {}),
+      },
       pendingAction: initState.pending_action,
       unclearCount: initState.unclear_count,
       chatTokenHash,
@@ -467,6 +482,7 @@ export async function startConversationForNdr(
       conversationId: raced.id,
       created: false,
       optedOut: false,
+      chatUrl: decryptChatUrlFromSlots(raced.slots, appEncKey) ?? undefined,
       messages: firstMsg[0] ? [{ text: firstMsg[0].body }] : [],
     };
   }
@@ -499,8 +515,21 @@ export async function startConversationForNdr(
     conversationId: createdConv.id,
     created: true,
     optedOut: false,
+    chatUrl: rawChatToken ? `/c/${rawChatToken}` : undefined,
     messages: [{ text: opener.text }],
   };
+}
+
+export function decryptChatUrlFromSlots(slots: unknown, appEncKey: string): string | null {
+  if (!slots || typeof slots !== "object") return null;
+  const enc = (slots as Record<string, unknown>)._chatTokenEnc;
+  if (typeof enc !== "string" || !enc) return null;
+  try {
+    const token = decryptSecret(enc, appEncKey);
+    return `/c/${token}`;
+  } catch {
+    return null;
+  }
 }
 
 export async function startOrReuseEvalConversation(
@@ -574,8 +603,12 @@ export function dbConvToEngineState(conv: typeof conversations.$inferSelect): En
     off_topic_count,
     pincode_fail_count,
     stop_clarify_pending,
+    _chatTokenEnc: _ignoredTokenEnc,
+    _simulateLostResponseOnce: _ignoredSimDrop,
     ...cleanSlots
   } = slotsObj;
+  void _ignoredTokenEnc;
+  void _ignoredSimDrop;
 
   return {
     state: conv.state as EngineState["state"],
@@ -592,13 +625,23 @@ export function dbConvToEngineState(conv: typeof conversations.$inferSelect): En
   };
 }
 
-function packSlotsForDb(state: EngineState): Record<string, unknown> {
+function packSlotsForDb(
+  state: EngineState,
+  prevSlots?: unknown,
+  consumeSimulateLostResponse = false,
+): Record<string, unknown> {
+  const prev = (prevSlots && typeof prevSlots === "object" ? prevSlots : {}) as Record<string, unknown>;
+  const chatTokenEnc = typeof prev._chatTokenEnc === "string" ? prev._chatTokenEnc : undefined;
+  const keepSimDrop = !consumeSimulateLostResponse && prev._simulateLostResponseOnce === true;
+
   return {
     ...state.slots,
     ...(state.last_question ? { last_question: state.last_question } : {}),
     ...(state.off_topic_count > 0 ? { off_topic_count: state.off_topic_count } : {}),
     ...(state.pincode_fail_count > 0 ? { pincode_fail_count: state.pincode_fail_count } : {}),
     ...(state.stop_clarify_pending ? { stop_clarify_pending: true } : {}),
+    ...(chatTokenEnc ? { _chatTokenEnc: chatTokenEnc } : {}),
+    ...(keepSimDrop ? { _simulateLostResponseOnce: true } : {}),
   };
 }
 
@@ -779,9 +822,16 @@ export async function processConversationTurn(
         }),
     });
 
+    const hasNonOptOutTmsWrite = engineResult.actions.some(
+      (a) => a.type === "execute_tms" && a.op_type !== "opt_out",
+    );
+    const shouldSimulateDrop =
+      hasNonOptOutTmsWrite &&
+      Boolean((leased.slots as Record<string, unknown> | null)?._simulateLostResponseOnce);
+
     // Transaction (b): versioned state update
     let currentVersion = leased.version;
-    const nextSlotsDb = packSlotsForDb(engineResult.state);
+    const nextSlotsDb = packSlotsForDb(engineResult.state, leased.slots, shouldSimulateDrop);
     const [updatedConv] = await deps.db
       .update(conversations)
       .set({
@@ -885,6 +935,7 @@ export async function processConversationTurn(
             opType: tmsWriteAction.op_type,
             payload: tmsWriteAction.payload,
             requestedBy: "bot",
+            simulateLostResponseOnce: shouldSimulateDrop,
           },
         );
 
