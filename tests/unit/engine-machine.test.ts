@@ -232,4 +232,112 @@ describe("engine machine flows & adversarial suite", () => {
       }
     }
   });
+
+  it("opts out on clear non-STOP messaging opt-out phrases across all states while sparing delivery/RTO phrases", async () => {
+    const optOutPhrases = [
+      "don't message me again",
+      "stop texting me",
+      "do not contact me",
+      "message mat karo",
+      "मैसेज मत करो",
+      "மெசேஜ் அனுப்பாதீங்க",
+      "செய்தி வேண்டாம்",
+    ];
+    const states: Array<EngineContext["shipment"] extends never ? never : "AWAITING_REPLY" | "COLLECTING" | "CONFIRMING" | "RESOLVED"> = [
+      "AWAITING_REPLY",
+      "COLLECTING",
+      "CONFIRMING",
+      "RESOLVED",
+    ];
+
+    for (const phrase of optOutPhrases) {
+      for (const stName of states) {
+        const { state: baseState } = createInitialEngineState(makeShipment());
+        const st = {
+          ...baseState,
+          state: stName,
+          ...(stName === "CONFIRMING"
+            ? {
+                pending_action: {
+                  type: "reattempt" as const,
+                  payload: { date: "2026-12-29", slot: "morning" as const, note: "" },
+                },
+              }
+            : {}),
+        };
+        const res = await handleTurn(st, phrase, makeCtx());
+        expect(res.state.state, `${phrase} @ ${stName}`).toBe("OPTED_OUT");
+        expect(res.actions, `${phrase} @ ${stName}`).toEqual([
+          { type: "opt_out_local" },
+          { type: "execute_tms", op_type: "opt_out", payload: {} },
+        ]);
+      }
+    }
+
+    const busStop = await handleTurn(
+      createInitialEngineState(makeShipment({ reason_code: "ADDRESS_ISSUE", courier_remark: "landmark needed" })).state,
+      "near bus stop, 400012",
+      makeCtx({ shipment: makeShipment({ reason_code: "ADDRESS_ISSUE", courier_remark: "landmark needed" }) }),
+    );
+    expect(busStop.state.state).not.toBe("OPTED_OUT");
+
+    const rtoHindi = await handleTurn(
+      createInitialEngineState(makeShipment({ reason_code: "CUSTOMER_REFUSED" })).state,
+      "मत भेजो, वापस ले जाओ",
+      makeCtx({ shipment: makeShipment({ reason_code: "CUSTOMER_REFUSED" }) }),
+    );
+    expect(rtoHindi.state.state).toBe("CONFIRMING");
+    expect(rtoHindi.state.pending_action?.type).toBe("rto");
+
+    const workDeliver = await handleTurn(
+      createInitialEngineState(makeShipment()).state,
+      "don't call me at work, deliver at home",
+      makeCtx(),
+    );
+    expect(workDeliver.state.state).not.toBe("OPTED_OUT");
+    expect(workDeliver.actions).toHaveLength(0);
+  });
+
+  it("confirms whole-message phrases ('ok kar do', 'haan kar do', 'kar do', 'ok book it') and rejects modified 'ok kar do lekin shaam ko'", async () => {
+    const confirmPhrases = ["ok kar do", "haan kar do", "kar do", "ok book it"];
+    for (const phrase of confirmPhrases) {
+      const base = createInitialEngineState(makeShipment()).state;
+      const confirmingState = {
+        ...base,
+        state: "CONFIRMING" as const,
+        slots: { date: "2026-12-29", slot: "afternoon" as const },
+        pending_action: {
+          type: "reattempt" as const,
+          payload: { date: "2026-12-29", slot: "afternoon" as const, note: "" },
+        },
+      };
+      const res = await handleTurn(confirmingState, phrase, makeCtx());
+      expect(res.state.state, phrase).toBe("EXECUTING");
+      expect(res.actions, phrase).toEqual([
+        {
+          type: "execute_tms",
+          op_type: "reattempt",
+          payload: { date: "2026-12-29", slot: "afternoon", note: "" },
+        },
+      ]);
+    }
+
+    const base = createInitialEngineState(makeShipment()).state;
+    const confirmingMorning = {
+      ...base,
+      state: "CONFIRMING" as const,
+      slots: { date: "2026-12-29", slot: "morning" as const },
+      pending_action: {
+        type: "reattempt" as const,
+        payload: { date: "2026-12-29", slot: "morning" as const, note: "" },
+      },
+    };
+    const modRes = await handleTurn(confirmingMorning, "ok kar do lekin shaam ko", makeCtx());
+    expect(modRes.state.state).toBe("CONFIRMING");
+    expect(modRes.state.pending_action).toEqual({
+      type: "reattempt",
+      payload: { date: "2026-12-29", slot: "evening", note: "" },
+    });
+    expect(modRes.actions).toHaveLength(0);
+  });
 });

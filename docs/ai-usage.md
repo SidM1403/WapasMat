@@ -191,3 +191,11 @@ Tracks AI assistance used during WapasMat development.
   - Copied `icon.svg` to `public/icon.svg` and `src/app/icon.svg` (`src/app/favicon.ico` was not present).
   - Replaced the box icon beside `WapasMat` / brand headers with `public/icon.svg` (`next/image` with `unoptimized`) in `src/app/page.tsx` (header and footer), `src/app/login/page.tsx`, `src/components/console-shell.tsx` (sidebar and mobile header), and `src/components/customer-chat-client.tsx` (chat header), and updated `tests/unit/home-page.test.tsx` and `tests/unit/customer-chat-ui.test.tsx`.
 - **Verification:** Ran `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm build`.
+
+## 2026-12-27 — Opt-Out Phrase & Confirmation Affirmation Bug Fixes
+- **Tool/Model:** Antigravity agent (Gemini)
+- **Work done:**
+  - Extended `src/engine/parsers/optout.ts` to treat clear do-not-message requests in English (`don't message me again`, `stop texting me`, `do not contact me`), Hinglish (`message mat karo`), Hindi, and Tamil as `opt_out` across all states while preserving `none` for `near bus stop` / `मत भेजो, वापस ले जाओ` and `ambiguous` for `don't call me at work, deliver at home`.
+  - Extended `src/engine/parsers/yesno.ts` (`STRICT_AFFIRM_PHRASES`) for whole-message `"ok kar do"`, `"haan kar do"`, `"kar do"`, and `"ok book it"` while ensuring modified replies such as `"ok kar do lekin shaam ko"` do not confirm.
+  - Added table-driven parser tests (`tests/unit/engine-parsers.test.ts`) and state-machine tests (`tests/unit/engine-machine.test.ts`).
+- **Verification:** Ran `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`, and `pnpm eval`.
