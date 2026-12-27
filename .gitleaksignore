@@ -1,2 +1,5 @@
 5a851e8f0845eedd885a707b60b2019cd130c251:docs/ai-usage.md:generic-api-key:59
 5a851e8f0845eedd885a707b60b2019cd130c251:tests/integration/eval-hooks.test.ts:generic-api-key:43
+acb56ba352f00bfb06aaf6068dc326ef45751afd:tests/unit/customer-chat-ui.test.tsx:generic-api-key:9
+acb56ba352f00bfb06aaf6068dc326ef45751afd:tests/unit/customer-chat-ui.test.tsx:generic-api-key:45
+acb56ba352f00bfb06aaf6068dc326ef45751afd:tests/integration/p8-security-hardening.test.ts:generic-api-key:252

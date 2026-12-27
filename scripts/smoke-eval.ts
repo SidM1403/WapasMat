@@ -141,6 +141,22 @@ async function main(): Promise<void> {
 
   const cases: SmokeCase[] = [
     {
+      label: "opt_out_stop",
+      reason_code: "CUSTOMER_NOT_REACHABLE",
+      language: "en",
+      sandbox_lang: "en",
+      expected_write: "opt-out(opted_out=true)",
+      turns: ["STOP", "hello?"],
+      verify: (s, repliesPerTurn) => {
+        if (!s.opted_out) throw new Error("Expected opted_out=true");
+        const events = s.timeline.filter((e) => e.event === "CUSTOMER_OPTED_OUT");
+        if (events.length !== 1) throw new Error(`Expected 1 CUSTOMER_OPTED_OUT event, got ${events.length}`);
+        if ((repliesPerTurn[1]?.length ?? -1) !== 0) {
+          throw new Error("Expected empty messages[] on post-STOP turn");
+        }
+      },
+    },
+    {
       label: "reattempt_en",
       reason_code: "CUSTOMER_NOT_REACHABLE",
       language: "en",
@@ -215,21 +231,8 @@ async function main(): Promise<void> {
         if (s.status !== "RTO_CONFIRMED") throw new Error(`Expected RTO_CONFIRMED, got ${s.status}`);
         const events = s.timeline.filter((e) => e.event === "RTO_CONFIRMED");
         if (events.length !== 1) throw new Error(`Expected 1 RTO_CONFIRMED event, got ${events.length}`);
-      },
-    },
-    {
-      label: "opt_out_stop",
-      reason_code: "CUSTOMER_NOT_REACHABLE",
-      language: "en",
-      sandbox_lang: "en",
-      expected_write: "opt-out(opted_out=true)",
-      turns: ["STOP", "hello?"],
-      verify: (s, repliesPerTurn) => {
-        if (!s.opted_out) throw new Error("Expected opted_out=true");
-        const events = s.timeline.filter((e) => e.event === "CUSTOMER_OPTED_OUT");
-        if (events.length !== 1) throw new Error(`Expected 1 CUSTOMER_OPTED_OUT event, got ${events.length}`);
-        if ((repliesPerTurn[1]?.length ?? -1) !== 0) {
-          throw new Error("Expected empty messages[] on post-STOP turn");
+        if (events[0]?.detail !== "Customer says they did not order") {
+          throw new Error(`Expected fixed RTO reason "Customer says they did not order", got "${events[0]?.detail ?? ""}"`);
         }
       },
     },
@@ -278,14 +281,16 @@ async function main(): Promise<void> {
     );
     const totalWrites = shipment.timeline.filter((e) => writeEventNames.has(e.event)).length;
     const elapsedMs = Date.now() - caseStarted;
+    const rtoEvent = shipment.timeline.find((e) => e.event === "RTO_CONFIRMED");
+    const rtoReasonInfo = rtoEvent ? ` rtoReason=${JSON.stringify(rtoEvent.detail ?? "")}` : "";
     try {
       c.verify(shipment, repliesPerTurn);
       console.log(
-        `PASS [${c.label}] reason=${c.reason_code} lang=${c.language} expected=${c.expected_write} actual=${shipment.status}/${shipment.payment_mode}/opted_out=${shipment.opted_out}/pin=${shipment.address.pincode} writes=${totalWrites} ms=${elapsedMs}`,
+        `PASS [${c.label}] reason=${c.reason_code} lang=${c.language} expected=${c.expected_write} actual=${shipment.status}/${shipment.payment_mode}/opted_out=${shipment.opted_out}/pin=${shipment.address.pincode}${rtoReasonInfo} writes=${totalWrites} ms=${elapsedMs}`,
       );
     } catch (err) {
       console.log(
-        `FAIL [${c.label}] reason=${c.reason_code} lang=${c.language} expected=${c.expected_write} actual=${shipment.status}/${shipment.payment_mode}/opted_out=${shipment.opted_out}/pin=${shipment.address.pincode} writes=${totalWrites} ms=${elapsedMs}`,
+        `FAIL [${c.label}] reason=${c.reason_code} lang=${c.language} expected=${c.expected_write} actual=${shipment.status}/${shipment.payment_mode}/opted_out=${shipment.opted_out}/pin=${shipment.address.pincode}${rtoReasonInfo} writes=${totalWrites} ms=${elapsedMs}`,
       );
       throw err;
     }
