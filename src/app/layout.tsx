@@ -1,16 +1,23 @@
 import type { Metadata } from "next";
 import {
+  Baloo_2,
   IBM_Plex_Mono,
-  IBM_Plex_Sans,
+  Mukta,
   Noto_Sans_Devanagari,
   Noto_Sans_Tamil,
 } from "next/font/google";
 import "./globals.css";
 
-const ibmPlexSans = IBM_Plex_Sans({
-  subsets: ["latin"],
+const baloo2 = Baloo_2({
+  subsets: ["latin", "devanagari"],
+  weight: ["600", "700"],
+  variable: "--font-baloo-2",
+});
+
+const mukta = Mukta({
+  subsets: ["latin", "devanagari"],
   weight: ["400", "500", "600", "700"],
-  variable: "--font-ibm-plex-sans",
+  variable: "--font-mukta",
 });
 
 const ibmPlexMono = IBM_Plex_Mono({
@@ -44,7 +51,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${ibmPlexSans.variable} ${ibmPlexMono.variable} ${notoDevanagari.variable} ${notoTamil.variable}`}
+      className={`${baloo2.variable} ${mukta.variable} ${ibmPlexMono.variable} ${notoDevanagari.variable} ${notoTamil.variable}`}
     >
       <body className="min-h-screen antialiased">{children}</body>
     </html>

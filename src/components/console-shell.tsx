@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -37,32 +38,39 @@ export function ConsoleShell({
   return (
     <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)] md:flex">
       {/* Desktop Left Rail (>=900px) */}
-      <aside className="hidden w-56 shrink-0 flex-col justify-between border-r border-[var(--border)] bg-[var(--card)] p-4 min-[900px]:flex">
+      <aside className="hidden w-60 shrink-0 flex-col justify-between border-r border-[#08444F] bg-[#0B5563] p-4 text-white min-[900px]:flex">
         <div>
-          <div className="border-b border-[var(--border)] pb-4">
-            <Link href="/overview" className="block">
-              <span className="font-mono text-xs uppercase tracking-widest text-[var(--muted-foreground)]">
-                WapasMat
-              </span>
-              <div className="mt-0.5 text-base font-semibold text-[var(--foreground)]">
-                NDR Rescue Desk
+          <div className="border-b border-white/15 pb-4">
+            <Link href="/overview" className="flex items-start gap-2.5 rounded-md">
+              <Image
+                src="/icon.svg"
+                alt=""
+                width={32}
+                height={32}
+                unoptimized
+                className="mt-0.5 h-8 w-8 shrink-0 rounded-lg ring-1 ring-white/20"
+              />
+              <div>
+                <div className="text-base font-bold leading-tight text-white">WapasMat</div>
+                <div className="text-xs text-white/80">NDR Rescue Desk</div>
               </div>
             </Link>
           </div>
 
-          <nav className="mt-4 flex flex-col gap-1" aria-label="Primary">
+          <nav className="mt-4 flex flex-col gap-1.5" aria-label="Primary">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active =
-                pathname === item.href || (item.href === "/queue" && pathname.startsWith("/shipments"));
+                pathname === item.href ||
+                (item.href === "/queue" && pathname.startsWith("/shipments"));
               return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-colors ${
+                  className={`flex items-center gap-2.5 rounded-md px-3 py-2 text-sm transition-colors ${
                     active
-                      ? "bg-[#14213D] text-white"
-                      : "text-[var(--foreground)] hover:bg-[var(--muted)]"
+                      ? "bg-[#F5B301] font-semibold text-[#17252A]"
+                      : "font-medium text-white/90 hover:bg-white/10 hover:text-white"
                   }`}
                 >
                   <Icon className="h-4 w-4" />
@@ -73,18 +81,16 @@ export function ConsoleShell({
           </nav>
         </div>
 
-        <div className="border-t border-[var(--border)] pt-4">
-          <div className="truncate text-xs font-medium text-[var(--foreground)]">
+        <div className="border-t border-white/15 pt-4">
+          <div className="truncate text-xs font-semibold text-white">
             {agentName || "NDR Agent"}
           </div>
-          <div className="truncate font-mono text-[11px] text-[var(--muted-foreground)]">
-            {agentEmail}
-          </div>
+          <div className="truncate font-mono text-[11px] text-white/75">{agentEmail}</div>
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="sm"
-            className="mt-3 w-full justify-start gap-2"
+            className="mt-3 w-full justify-start gap-2 border border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
             onClick={handleSignOut}
             disabled={signingOut}
           >
@@ -96,11 +102,26 @@ export function ConsoleShell({
 
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col pb-16 min-[900px]:pb-0">
-        <header className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--card)] px-4 py-3 min-[900px]:hidden">
-          <Link href="/overview" className="text-sm font-semibold text-[var(--foreground)]">
-            WapasMat · NDR Desk
+        <header className="flex items-center justify-between border-b border-[#08444F] bg-[#0B5563] px-4 py-3 text-white min-[900px]:hidden">
+          <Link href="/overview" className="flex items-center gap-2 text-sm font-bold text-white">
+            <Image
+              src="/icon.svg"
+              alt=""
+              width={24}
+              height={24}
+              unoptimized
+              className="h-6 w-6 shrink-0 rounded-md ring-1 ring-white/20"
+            />
+            <span>WapasMat · NDR Desk</span>
           </Link>
-          <Button type="button" variant="outline" size="sm" onClick={handleSignOut} disabled={signingOut}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="border border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+            onClick={handleSignOut}
+            disabled={signingOut}
+          >
             Sign out
           </Button>
         </header>
@@ -111,18 +132,21 @@ export function ConsoleShell({
       {/* Mobile Bottom Bar (<900px) */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 flex border-t border-[var(--border)] bg-[var(--card)] min-[900px]:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 flex border-t border-[var(--border)] bg-white min-[900px]:hidden"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
           const active =
-            pathname === item.href || (item.href === "/queue" && pathname.startsWith("/shipments"));
+            pathname === item.href ||
+            (item.href === "/queue" && pathname.startsWith("/shipments"));
           return (
             <Link
               key={item.href}
               href={item.href}
-              className={`flex flex-1 items-center justify-center gap-2 py-3 text-xs font-medium ${
-                active ? "bg-[#14213D] text-white" : "text-[var(--foreground)]"
+              className={`flex flex-1 items-center justify-center gap-2 py-3 text-xs ${
+                active
+                  ? "border-t-2 border-[#F5B301] bg-[#0B5563] font-semibold text-white"
+                  : "font-medium text-[var(--foreground)] hover:bg-[var(--muted)]"
               }`}
             >
               <Icon className="h-4 w-4" />

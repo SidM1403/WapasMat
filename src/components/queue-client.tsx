@@ -39,12 +39,12 @@ interface SyncStatus {
 }
 
 const STATE_BADGE_CLASSES: Record<string, string> = {
-  RESOLVED: "bg-[#177E5B]/15 text-[#177E5B] border-[#177E5B]/30",
-  ESCALATED: "bg-[#C2413B]/15 text-[#C2413B] border-[#C2413B]/30",
-  HUMAN: "bg-[#E8A317]/25 text-[#14213D] border-[#E8A317]/60",
-  CONFIRMING: "bg-[#E8A317]/20 text-[#14213D] border-[#E8A317]/40",
-  OPTED_OUT: "bg-[#5B6478]/15 text-[#5B6478] border-[#5B6478]/30",
-  CLOSED: "bg-[#5B6478]/15 text-[#5B6478] border-[#5B6478]/30",
+  RESOLVED: "bg-[#0B5563]/10 text-[#0B5563] border-[#0B5563]/30",
+  ESCALATED: "bg-[#C8362D]/12 text-[#C8362D] border-[#C8362D]/35",
+  HUMAN: "bg-[#F5B301]/25 text-[#17252A] border-[#F5B301]/65",
+  CONFIRMING: "bg-[#F5B301]/15 text-[#17252A] border-[#F5B301]/45",
+  OPTED_OUT: "bg-[#E6EFEF] text-[#465B61] border-[#C3D5D5]",
+  CLOSED: "bg-[#E6EFEF] text-[#465B61] border-[#C3D5D5]",
 };
 
 function formatAge(iso: string | null): string {
@@ -364,7 +364,7 @@ export function QueueClient({
           onClick={() => setTab("needs_you")}
           className={`border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
             tab === "needs_you"
-              ? "border-[#14213D] text-[#14213D]"
+              ? "border-[#0B5563] font-semibold text-[#0B5563]"
               : "border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
           }`}
         >
@@ -375,7 +375,7 @@ export function QueueClient({
           onClick={() => setTab("all")}
           className={`border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
             tab === "all"
-              ? "border-[#14213D] text-[#14213D]"
+              ? "border-[#0B5563] font-semibold text-[#0B5563]"
               : "border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
           }`}
         >
@@ -393,7 +393,7 @@ export function QueueClient({
             placeholder="Search AWB or NDR id..."
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            className="w-full rounded-md border border-[var(--input)] bg-white py-1.5 pr-3 pl-8 text-sm focus:border-[#14213D] focus:outline-none"
+            className="w-full rounded-md border border-[var(--input)] bg-white py-1.5 pr-3 pl-8 text-sm focus:border-[#0B5563] focus:outline-none"
           />
         </div>
 
@@ -475,7 +475,7 @@ export function QueueClient({
       {staleError && (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-md border border-[#E8A317] bg-[#E8A317]/15 px-3 py-2 text-xs font-medium text-[#14213D]"
+          className="flex items-center gap-2 rounded-md border border-[#C8362D]/40 bg-[#C8362D]/10 px-3 py-2 text-xs font-medium text-[#C8362D]"
         >
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>{staleError}</span>
@@ -483,13 +483,13 @@ export function QueueClient({
       )}
 
       {banner && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#177E5B]/30 bg-[#177E5B]/10 px-3 py-2 text-xs text-[#14213D]">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#0B5563]/30 bg-[#0B5563]/8 px-3 py-2 text-xs text-[#17252A]">
           <span className="font-medium">{banner.text}</span>
           <div className="flex items-center gap-3">
             {banner.shipmentId && (
               <Link
                 href={`/shipments/${banner.shipmentId}`}
-                className="font-semibold text-[#14213D] underline"
+                className="font-semibold text-[#0B5563] underline"
               >
                 Open shipment
               </Link>
@@ -499,7 +499,7 @@ export function QueueClient({
                 href={banner.chatUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 font-semibold text-[#177E5B] underline"
+                className="inline-flex items-center gap-1 font-semibold text-[#0B5563] underline"
               >
                 Open customer chat <ExternalLink className="h-3 w-3" />
               </a>
@@ -525,9 +525,9 @@ export function QueueClient({
       ) : (
         <>
           {/* Desktop Table (>=900px) */}
-          <div className="hidden overflow-x-auto rounded-md border border-[var(--border)] bg-[var(--card)] min-[900px]:block">
+          <div className="hidden overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--card)] min-[900px]:block">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-[var(--border)] bg-[var(--muted)] text-xs font-medium uppercase text-[var(--muted-foreground)]">
+              <thead className="border-b border-[var(--border)] bg-[var(--muted)] text-xs font-semibold text-[var(--muted-foreground)]">
                 <tr>
                   <th className="w-10 px-3 py-2.5">Sel</th>
                   <th className="px-3 py-2.5">AWB</th>
@@ -544,7 +544,7 @@ export function QueueClient({
                 {items.map((item) => {
                   const badgeCls =
                     STATE_BADGE_CLASSES[item.state] ??
-                    "bg-[#14213D]/10 text-[#14213D] border-[#14213D]/20";
+                    "bg-[#0B5563]/8 text-[#0B5563] border-[#0B5563]/20";
                   return (
                     <tr key={item.id} className="hover:bg-[var(--background)]">
                       <td className="px-3 py-2.5">
@@ -558,7 +558,7 @@ export function QueueClient({
                       <td className="px-3 py-2.5">
                         <Link
                           href={`/shipments/${item.id}`}
-                          className="font-mono text-xs font-semibold text-[#14213D] hover:underline"
+                          className="font-mono text-xs font-semibold text-[#0B5563] hover:underline"
                         >
                           {item.awb}
                         </Link>
@@ -578,8 +578,8 @@ export function QueueClient({
                           {item.state}
                         </span>
                         {item.mode === "human" && (
-                          <span className="ml-1 inline-block rounded bg-[#E8A317] px-1.5 py-0.5 text-[10px] font-semibold text-[#14213D]">
-                            HUMAN
+                          <span className="ml-1 inline-block rounded bg-[#F5B301] px-1.5 py-0.5 text-[10px] font-semibold text-[#17252A]">
+                            Human
                           </span>
                         )}
                       </td>
@@ -621,46 +621,51 @@ export function QueueClient({
 
           {/* Mobile Cards (<900px) */}
           <div className="space-y-2 min-[900px]:hidden">
-            {items.map((item) => (
-              <div
-                key={item.id}
-                className="rounded-md border border-[var(--border)] bg-[var(--card)] p-3"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <Link
-                      href={`/shipments/${item.id}`}
-                      className="font-mono text-xs font-semibold text-[#14213D] underline"
-                    >
-                      {item.awb}
-                    </Link>
-                    <div className="text-xs text-[var(--muted-foreground)]">
-                      {item.brand} · {item.reasonCode} · {item.language}
+            {items.map((item) => {
+              const badgeCls =
+                STATE_BADGE_CLASSES[item.state] ??
+                "bg-[#0B5563]/8 text-[#0B5563] border-[#0B5563]/20";
+              return (
+                <div
+                  key={item.id}
+                  className="rounded-md border border-[var(--border)] bg-[var(--card)] p-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <Link
+                        href={`/shipments/${item.id}`}
+                        className="font-mono text-xs font-semibold text-[#0B5563] underline"
+                      >
+                        {item.awb}
+                      </Link>
+                      <div className="text-xs text-[var(--muted-foreground)]">
+                        {item.brand} · {item.reasonCode} · {item.language}
+                      </div>
+                    </div>
+                    <span className={`rounded border px-2 py-0.5 text-[11px] font-medium ${badgeCls}`}>
+                      {item.state}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex items-center justify-between text-xs">
+                    <span className="font-mono text-[var(--muted-foreground)]">
+                      ₹{item.codAmount ?? 0} · {formatAge(item.attemptedAt)}
+                    </span>
+                    <div className="flex gap-2">
+                      <Button asChild size="sm" variant="outline">
+                        <Link href={`/shipments/${item.id}`}>Open</Link>
+                      </Button>
+                      {item.chatUrl && (
+                        <Button asChild size="sm" variant="secondary">
+                          <a href={item.chatUrl} target="_blank" rel="noreferrer">
+                            Chat
+                          </a>
+                        </Button>
+                      )}
                     </div>
                   </div>
-                  <span className="rounded border px-2 py-0.5 text-[11px] font-medium">
-                    {item.state}
-                  </span>
                 </div>
-                <div className="mt-2 flex items-center justify-between text-xs">
-                  <span className="font-mono text-[var(--muted-foreground)]">
-                    ₹{item.codAmount ?? 0} · {formatAge(item.attemptedAt)}
-                  </span>
-                  <div className="flex gap-2">
-                    <Button asChild size="sm" variant="outline">
-                      <Link href={`/shipments/${item.id}`}>Open</Link>
-                    </Button>
-                    {item.chatUrl && (
-                      <Button asChild size="sm" variant="secondary">
-                        <a href={item.chatUrl} target="_blank" rel="noreferrer">
-                          Chat
-                        </a>
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           {nextCursor && (
@@ -686,7 +691,7 @@ export function QueueClient({
           aria-labelledby="demo-ndr-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
         >
-          <div className="w-full max-w-md rounded-md border border-[var(--border)] bg-[var(--card)] p-5 shadow-lg">
+          <div className="w-full max-w-md rounded-lg border border-[var(--border)] border-t-4 border-t-[#0B5563] bg-[var(--card)] p-5">
             <h2 id="demo-ndr-title" className="text-base font-semibold text-[var(--foreground)]">
               Create Test NDR
             </h2>
@@ -764,7 +769,7 @@ export function QueueClient({
               </label>
 
               {demoError && (
-                <div className="rounded bg-[#C2413B]/10 px-3 py-2 text-xs text-[#C2413B]">
+                <div className="rounded bg-[#C8362D]/10 px-3 py-2 text-xs text-[#C8362D]">
                   {demoError}
                 </div>
               )}

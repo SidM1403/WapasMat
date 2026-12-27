@@ -34,6 +34,8 @@ describe("CustomerChatClient layout & state visibility", () => {
     expect(html).toContain("max-w-[360px]");
     expect(html).toContain("min-h-0 flex-1");
     expect(html).toContain("[overflow-wrap:anywhere]");
+    expect(html).toContain('src="/icon.svg"');
+    expect(html).toContain("rounded-2xl");
     expect(html).toContain('aria-label="Reply message"');
     expect(html).toContain('aria-label="Send reply"');
     expect(html).toContain("w-0 min-w-0 flex-1");

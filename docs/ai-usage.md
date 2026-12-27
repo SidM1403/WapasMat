@@ -169,3 +169,25 @@ Tracks AI assistance used during WapasMat development.
   - Replaced redirect-only `src/app/page.tsx` with a responsive public landing page at `/` using existing theme tokens, showing WapasMat's summary, the 3 workflow steps, lost-reply protection, human takeover, an `Open ops desk` button to `/login`, test login credentials (`ops@wapasmat.local` / `WapasMatDemo!2026`), and the GitHub repository link without touching `/api`, `/login`, or `/c/[token]`.
   - Added `tests/unit/home-page.test.tsx`.
 - **Verification:** Ran `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm build`.
+
+## 2026-12-27 — UI Restyle (Indian Delivery Desk Theme)
+- **Tool/Model:** Antigravity agent (Gemini)
+- **Work done:**
+  - Restyled UI tokens and typography in `src/app/globals.css`, `src/app/layout.tsx`, and `src/components/ui/button.tsx` using peacock (`#0B5563`), marigold (`#F5B301` with `#17252A` text for main actions), postbox red (`#C8362D` only for problem/error/escalation states), `#F3F8F8` background, `#17252A` foreground, and `next/font` `Baloo_2` (headings) + `Mukta` (body) alongside `Noto_Sans_Devanagari`, `Noto_Sans_Tamil`, and `IBM_Plex_Mono`.
+  - Restyled `src/components/console-shell.tsx`, `src/app/login/page.tsx`, `src/app/page.tsx`, `src/components/overview-client.tsx`, `src/components/queue-client.tsx`, `src/components/shipment-detail-client.tsx` (Knock Trail rendered as a dashed-line parcel route), and `src/components/customer-chat-client.tsx` (friendly bubbles + small parcel icon beside brand).
+  - Updated `tests/unit/home-page.test.tsx` and `tests/unit/customer-chat-ui.test.tsx`; left `/api/*`, `src/engine`, `src/server`, `src/tms`, `src/db`, labels, and behaviour untouched.
+- **Verification:** Verified `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm build`.
+
+## 2026-12-27 — Home Page Layout & Copy Refinement (`/`)
+- **Tool/Model:** Antigravity agent (Gemini)
+- **Work done:**
+  - Updated `src/app/page.tsx` with a full-width sticky header (`How it works`, `Safety`, `GitHub`, `Open ops desk`), `max-w-[1200px]` full-width bands (white hero, pale teal `#F3F8F8` How it works, peacock `#0B5563` Safety with white text), a 4-language greeting strip (`English`, `Hinglish`, `Hindi`, `Tamil`), a multi-turn Hinglish confirmation sample chat (time slot -> confirmation ask -> `haan` -> booked, with no `"TMS"`), plain-language safety copy (no `"never"`), a closing CTA band, and the prototype attribution footer.
+  - Updated `tests/unit/home-page.test.tsx`.
+- **Verification:** Ran `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm build`.
+
+## 2026-12-27 — Brand SVG Logo & Browser Tab Icon
+- **Tool/Model:** Antigravity agent (Gemini)
+- **Work done:**
+  - Copied `icon.svg` to `public/icon.svg` and `src/app/icon.svg` (`src/app/favicon.ico` was not present).
+  - Replaced the box icon beside `WapasMat` / brand headers with `public/icon.svg` (`next/image` with `unoptimized`) in `src/app/page.tsx` (header and footer), `src/app/login/page.tsx`, `src/components/console-shell.tsx` (sidebar and mobile header), and `src/components/customer-chat-client.tsx` (chat header), and updated `tests/unit/home-page.test.tsx` and `tests/unit/customer-chat-ui.test.tsx`.
+- **Verification:** Ran `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm build`.

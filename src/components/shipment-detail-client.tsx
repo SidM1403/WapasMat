@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  Package,
   RefreshCw,
   Send,
   ShieldAlert,
@@ -392,7 +393,7 @@ export function ShipmentDetailClient({ initial }: { initial: ShipmentDetailData 
                 {data.shipment.brand}
               </span>
               {data.ndr && (
-                <span className="rounded bg-[#14213D]/10 px-2 py-0.5 text-xs font-medium text-[#14213D]">
+                <span className="rounded bg-[#0B5563]/10 px-2 py-0.5 text-xs font-medium text-[#0B5563]">
                   {data.ndr.reasonCode}
                 </span>
               )}
@@ -431,50 +432,115 @@ export function ShipmentDetailClient({ initial }: { initial: ShipmentDetailData 
         </div>
       </div>
 
-      {/* Signature Knock Trail */}
+      {/* Signature Knock Trail (Parcel Route) */}
       <section
         aria-label="Knock trail"
-        className="rounded-md border border-[var(--border)] bg-[var(--card)] p-4"
+        className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-4 sm:p-5"
       >
-        <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--muted-foreground)]">
-          Knock Trail
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-bold text-[#17252A]">
+            <Package className="h-4 w-4 text-[#0B5563]" aria-hidden="true" />
+            <span>Knock Trail</span>
+          </div>
+          <span className="text-xs text-[var(--muted-foreground)]">Parcel route</span>
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-          {knockSteps.map((step) => {
+
+        {/* Desktop & Tablet Horizontal Parcel Route */}
+        <ol className="hidden sm:flex sm:items-start">
+          {knockSteps.map((step, index) => {
             const done = Boolean(step.at);
+            const nextDone = index < knockSteps.length - 1 && Boolean(knockSteps[index + 1]?.at);
             return (
-              <div
-                key={step.label}
-                className={`rounded-md border p-2.5 ${
-                  done
-                    ? "border-[#177E5B]/40 bg-[#177E5B]/10"
-                    : "border-[var(--border)] bg-[var(--background)]"
-                }`}
-              >
-                <div className="flex items-center gap-1.5 text-xs font-semibold">
-                  <CheckCircle2
-                    className={`h-3.5 w-3.5 ${done ? "text-[#177E5B]" : "text-[var(--muted-foreground)]/40"}`}
+              <li key={step.label} className="flex min-w-0 flex-1 items-start last:flex-none">
+                <div className="flex w-24 shrink-0 flex-col items-center text-center">
+                  <span
+                    className={`inline-flex h-7 w-7 items-center justify-center rounded-full border-2 ${
+                      done
+                        ? "border-[#0B5563] bg-[#0B5563] text-white"
+                        : "border-[#C3D5D5] bg-[var(--background)] text-[var(--muted-foreground)]"
+                    }`}
+                  >
+                    {done ? (
+                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <span className="font-mono text-[11px] font-semibold">{index + 1}</span>
+                    )}
+                  </span>
+                  <span className="mt-2 text-xs font-semibold text-[#17252A]">{step.label}</span>
+                  <span className="mt-0.5 font-mono text-[11px] text-[var(--muted-foreground)]">
+                    {fmtTime(step.at)}
+                  </span>
+                </div>
+                {index < knockSteps.length - 1 && (
+                  <div
+                    aria-hidden="true"
+                    className={`mt-3.5 h-0 flex-1 border-t-2 border-dashed ${
+                      done && nextDone
+                        ? "border-[#0B5563]"
+                        : done
+                          ? "border-[#F5B301]"
+                          : "border-[#C3D5D5]"
+                    }`}
                   />
-                  <span>{step.label}</span>
-                </div>
-                <div className="mt-1 font-mono text-[11px] text-[var(--muted-foreground)]">
-                  {fmtTime(step.at)}
-                </div>
-              </div>
+                )}
+              </li>
             );
           })}
-        </div>
+        </ol>
+
+        {/* Mobile Vertical Parcel Route (<640px) */}
+        <ol className="space-y-0 sm:hidden">
+          {knockSteps.map((step, index) => {
+            const done = Boolean(step.at);
+            const isLast = index === knockSteps.length - 1;
+            return (
+              <li key={step.label} className="flex gap-3">
+                <div className="flex flex-col items-center">
+                  <span
+                    className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 ${
+                      done
+                        ? "border-[#0B5563] bg-[#0B5563] text-white"
+                        : "border-[#C3D5D5] bg-[var(--background)] text-[var(--muted-foreground)]"
+                    }`}
+                  >
+                    {done ? (
+                      <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <span className="font-mono text-[10px] font-semibold">{index + 1}</span>
+                    )}
+                  </span>
+                  {!isLast && (
+                    <div
+                      aria-hidden="true"
+                      className={`my-1 w-0 flex-1 border-l-2 border-dashed ${
+                        done ? "border-[#0B5563]/60" : "border-[#C3D5D5]"
+                      }`}
+                    />
+                  )}
+                </div>
+                <div className={`min-w-0 flex-1 ${isLast ? "pb-0" : "pb-3"}`}>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-xs font-semibold text-[#17252A]">{step.label}</span>
+                    <span className="font-mono text-[11px] text-[var(--muted-foreground)]">
+                      {fmtTime(step.at)}
+                    </span>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
       </section>
 
       {(staleError || data.liveTmsError) && (
-        <div className="flex items-center gap-2 rounded-md border border-[#E8A317] bg-[#E8A317]/15 px-3 py-2 text-xs font-medium text-[#14213D]">
+        <div className="flex items-center gap-2 rounded-md border border-[#C8362D]/40 bg-[#C8362D]/10 px-3 py-2 text-xs font-medium text-[#C8362D]">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>{staleError || data.liveTmsError}</span>
         </div>
       )}
 
       {versionConflict && (
-        <div className="flex items-center justify-between gap-2 rounded-md border border-[#C2413B] bg-[#C2413B]/10 px-3 py-2 text-xs font-medium text-[#C2413B]">
+        <div className="flex items-center justify-between gap-2 rounded-md border border-[#C8362D] bg-[#C8362D]/10 px-3 py-2 text-xs font-medium text-[#C8362D]">
           <span>Conversation changed in another session or tab. Reload before retrying.</span>
           <Button type="button" size="sm" variant="outline" onClick={() => void reloadDetail(false)}>
             Reload
@@ -487,8 +553,8 @@ export function ShipmentDetailClient({ initial }: { initial: ShipmentDetailData 
           role="status"
           className={`rounded-md border px-3 py-2 text-xs font-medium ${
             feedback.kind === "ok"
-              ? "border-[#177E5B]/40 bg-[#177E5B]/10 text-[#177E5B]"
-              : "border-[#C2413B]/40 bg-[#C2413B]/10 text-[#C2413B]"
+              ? "border-[#0B5563]/35 bg-[#0B5563]/10 text-[#0B5563]"
+              : "border-[#C8362D]/40 bg-[#C8362D]/10 text-[#C8362D]"
           }`}
         >
           {feedback.text}
@@ -501,7 +567,9 @@ export function ShipmentDetailClient({ initial }: { initial: ShipmentDetailData 
           type="button"
           onClick={() => setMobileTab("conversation")}
           className={`flex-1 border-b-2 py-2 text-xs font-semibold ${
-            mobileTab === "conversation" ? "border-[#14213D] text-[#14213D]" : "border-transparent text-[var(--muted-foreground)]"
+            mobileTab === "conversation"
+              ? "border-[#0B5563] text-[#0B5563]"
+              : "border-transparent text-[var(--muted-foreground)]"
           }`}
         >
           Conversation & Takeover
@@ -510,7 +578,9 @@ export function ShipmentDetailClient({ initial }: { initial: ShipmentDetailData 
           type="button"
           onClick={() => setMobileTab("proof")}
           className={`flex-1 border-b-2 py-2 text-xs font-semibold ${
-            mobileTab === "proof" ? "border-[#14213D] text-[#14213D]" : "border-transparent text-[var(--muted-foreground)]"
+            mobileTab === "proof"
+              ? "border-[#0B5563] text-[#0B5563]"
+              : "border-transparent text-[var(--muted-foreground)]"
           }`}
         >
           Customer, Proof & Timeline
@@ -525,9 +595,9 @@ export function ShipmentDetailClient({ initial }: { initial: ShipmentDetailData 
             mobileTab === "conversation" ? "block" : "hidden min-[900px]:block"
           }`}
         >
-          <div className="rounded-md border border-[var(--border)] bg-[var(--card)]">
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--card)]">
             {isHumanMode && (
-              <div className="flex items-center gap-2 rounded-t-md border-b border-[#E8A317] bg-[#E8A317]/30 px-4 py-2.5 text-xs font-semibold text-[#14213D]">
+              <div className="flex items-center gap-2 rounded-t-lg border-b border-[#F5B301] bg-[#F5B301]/30 px-4 py-2.5 text-xs font-semibold text-[#17252A]">
                 <ShieldAlert className="h-4 w-4 shrink-0" />
                 <span>You are replying; AI is paused</span>
               </div>
@@ -620,17 +690,17 @@ export function ShipmentDetailClient({ initial }: { initial: ShipmentDetailData 
                         key={m.id}
                         className={`flex flex-col ${isCustomer ? "items-start" : "items-end"}`}
                       >
-                        <div className="mb-0.5 flex items-center gap-1.5 text-[10px] text-[var(--muted-foreground)]">
-                          <span className="font-semibold uppercase">{m.sender}</span>
+                        <div className="mb-0.5 flex items-center gap-1.5 text-[11px] text-[var(--muted-foreground)]">
+                          <span className="font-semibold">{m.sender}</span>
                           {m.templateKey && <span className="font-mono">({m.templateKey})</span>}
                         </div>
                         <div
-                          className={`max-w-[85%] break-words rounded-lg px-3 py-2 text-sm leading-relaxed ${
+                          className={`max-w-[85%] break-words rounded-2xl px-3.5 py-2 text-sm leading-relaxed ${
                             isCustomer
-                              ? "border border-[var(--border)] bg-white text-[var(--foreground)]"
+                              ? "rounded-tl-sm border border-[var(--border)] bg-white text-[#17252A]"
                               : m.sender === "agent"
-                                ? "bg-[#E8A317]/30 text-[#14213D]"
-                                : "bg-[#14213D] text-white"
+                                ? "rounded-tr-sm border border-[#F5B301]/60 bg-[#F5B301]/25 text-[#17252A]"
+                                : "rounded-tr-sm bg-[#0B5563] text-white"
                           }`}
                         >
                           {m.body}
@@ -665,7 +735,7 @@ export function ShipmentDetailClient({ initial }: { initial: ShipmentDetailData 
                     {/* Agent Validated Action Panel */}
                     <div className="rounded-md border border-[var(--border)] bg-[var(--background)] p-3">
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">
+                        <span className="text-xs font-semibold text-[var(--muted-foreground)]">
                           Validated TMS Action (via executor)
                         </span>
                         <select
@@ -782,7 +852,7 @@ export function ShipmentDetailClient({ initial }: { initial: ShipmentDetailData 
                           </Button>
                         ) : (
                           <>
-                            <span className="text-xs font-medium text-[#14213D]">
+                            <span className="text-xs font-medium text-[#17252A]">
                               Confirm {actionType} TMS write?
                             </span>
                             <Button
@@ -876,14 +946,14 @@ export function ShipmentDetailClient({ initial }: { initial: ShipmentDetailData 
                       className="rounded-md border border-[var(--border)] bg-[var(--background)] p-3 text-xs"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-semibold uppercase">{op.opType}</span>
+                        <span className="font-mono font-semibold">{op.opType}</span>
                         <span
                           className={`rounded px-2 py-0.5 font-mono text-[11px] font-semibold ${
                             op.status === "succeeded"
-                              ? "bg-[#177E5B]/15 text-[#177E5B]"
+                              ? "bg-[#0B5563]/12 text-[#0B5563]"
                               : op.status === "failed"
-                                ? "bg-[#C2413B]/15 text-[#C2413B]"
-                                : "bg-[#E8A317]/25 text-[#14213D]"
+                                ? "bg-[#C8362D]/12 text-[#C8362D]"
+                                : "bg-[#F5B301]/25 text-[#17252A]"
                           }`}
                         >
                           {op.status}
@@ -945,7 +1015,7 @@ export function ShipmentDetailClient({ initial }: { initial: ShipmentDetailData 
                       key={ev.id}
                       className={`rounded-md border p-2.5 text-xs ${
                         isSimulation
-                          ? "border-[#E8A317] bg-[#E8A317]/15"
+                          ? "border-[#F5B301] bg-[#F5B301]/15"
                           : "border-[var(--border)] bg-[var(--background)]"
                       }`}
                     >
@@ -953,7 +1023,7 @@ export function ShipmentDetailClient({ initial }: { initial: ShipmentDetailData 
                         <div className="flex items-center gap-1.5">
                           <span className="font-mono text-[11px] font-semibold">{ev.type}</span>
                           {isSimulation && (
-                            <span className="rounded bg-[#E8A317] px-1.5 py-0.5 text-[10px] font-bold text-[#14213D]">
+                            <span className="rounded bg-[#F5B301] px-1.5 py-0.5 text-[10px] font-bold text-[#17252A]">
                               SIMULATION
                             </span>
                           )}

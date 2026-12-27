@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { RefreshCw, Send } from "lucide-react";
 import { useVisibilityPoll } from "./use-visibility-poll";
@@ -111,33 +112,43 @@ export function CustomerChatClient({
   return (
     <div className="mx-auto flex h-[100dvh] max-h-[100dvh] w-full max-w-[360px] flex-col overflow-hidden border-x border-[var(--border)] bg-[var(--background)] sm:max-w-[420px]">
       {/* Header */}
-      <header className="shrink-0 border-b border-[var(--border)] bg-[#14213D] px-4 py-3 text-white">
+      <header className="shrink-0 border-b border-[#08444F] bg-[#0B5563] px-4 py-3 text-white">
         <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h1 className="truncate text-sm font-semibold">{initial.brand}</h1>
-            <p className="text-[11px] text-white/75">
-              Automated assistant · Order ...{initial.awbLast4}
-            </p>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Image
+              src="/icon.svg"
+              alt=""
+              width={32}
+              height={32}
+              unoptimized
+              className="h-8 w-8 shrink-0 rounded-lg ring-1 ring-white/20"
+            />
+            <div className="min-w-0">
+              <h1 className="truncate text-sm font-bold">{initial.brand}</h1>
+              <p className="text-[11px] text-white/80">
+                Automated assistant · Order ...{initial.awbLast4}
+              </p>
+            </div>
           </div>
           {closed && (
-            <span className="shrink-0 rounded bg-white/15 px-2 py-0.5 text-[10px] font-medium">
+            <span className="shrink-0 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium">
               Chat closed
             </span>
           )}
         </div>
-        <p className="mt-1 text-[10px] text-white/65">
+        <p className="mt-1.5 text-[11px] text-white/75">
           Reply STOP anytime to opt out of delivery messages.
         </p>
       </header>
 
       {pollError && (
-        <div className="shrink-0 bg-[#E8A317]/25 px-3 py-1 text-center text-[11px] font-medium text-[#14213D]">
+        <div className="shrink-0 bg-[#F5B301]/25 px-3 py-1 text-center text-[11px] font-medium text-[#17252A]">
           Connecting...
         </div>
       )}
 
       {/* Messages */}
-      <div className="min-h-0 flex-1 space-y-2.5 overflow-x-hidden overflow-y-auto px-3 py-4 font-sans">
+      <div className="min-h-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto px-3 py-4 font-sans">
         {messages.map((m) => {
           const isCustomer = m.direction === "inbound";
           return (
@@ -146,15 +157,15 @@ export function CustomerChatClient({
               className={`flex min-w-0 flex-col ${isCustomer ? "items-end" : "items-start"}`}
             >
               {m.sender === "agent" && (
-                <span className="mb-0.5 px-1 text-[10px] font-semibold uppercase text-[#E8A317]">
+                <span className="mb-0.5 px-1 text-[11px] font-semibold text-[#0B5563]">
                   Support Agent
                 </span>
               )}
               <div
-                className={`max-w-[85%] break-words [overflow-wrap:anywhere] rounded-lg px-3 py-2 text-sm leading-relaxed ${
+                className={`max-w-[85%] break-words [overflow-wrap:anywhere] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
                   isCustomer
-                    ? "bg-[#14213D] text-white"
-                    : "border border-[var(--border)] bg-white text-[var(--foreground)]"
+                    ? "rounded-br-sm bg-[#0B5563] text-white"
+                    : "rounded-bl-sm border border-[var(--border)] bg-white text-[#17252A]"
                 }`}
               >
                 {m.body}
@@ -170,7 +181,7 @@ export function CustomerChatClient({
 
         {sending && (
           <div className="flex items-start">
-            <div className="rounded-lg border border-[var(--border)] bg-white px-3 py-2 text-xs text-[var(--muted-foreground)]">
+            <div className="rounded-2xl rounded-bl-sm border border-[var(--border)] bg-white px-3.5 py-2 text-xs text-[var(--muted-foreground)]">
               Typing...
             </div>
           </div>
@@ -180,7 +191,7 @@ export function CustomerChatClient({
 
       {/* Retry / Closed Banner */}
       {failedSend && (
-        <div className="shrink-0 border-t border-[#C2413B]/30 bg-[#C2413B]/10 px-3 py-2 text-xs text-[#C2413B]">
+        <div className="shrink-0 border-t border-[#C8362D]/35 bg-[#C8362D]/10 px-3 py-2 text-xs text-[#C8362D]">
           <button
             type="button"
             onClick={() => void dispatchMessage(failedSend.text, failedSend.clientMsgId)}
@@ -213,13 +224,13 @@ export function CustomerChatClient({
           maxLength={1000}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          className="w-0 min-w-0 flex-1 rounded-md border border-[var(--input)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] focus:border-[#14213D] focus:outline-none disabled:opacity-60"
+          className="w-0 min-w-0 flex-1 rounded-full border border-[var(--input)] bg-[var(--background)] px-3.5 py-2 text-sm text-[#17252A] focus:border-[#0B5563] focus:outline-none disabled:opacity-60"
         />
         <button
           type="submit"
           aria-label="Send reply"
           disabled={sending || closed || !draft.trim()}
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#14213D] text-white transition-opacity hover:bg-[#14213D]/90 disabled:cursor-not-allowed disabled:bg-[#14213D]/55"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#D99B00] bg-[#F5B301] text-[#17252A] transition-colors hover:bg-[#E2A300] disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Send className="h-4 w-4" />
         </button>

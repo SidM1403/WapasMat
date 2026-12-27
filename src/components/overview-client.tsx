@@ -193,7 +193,7 @@ export function OverviewClient({
       </div>
 
       {error && (
-        <div className="flex items-center justify-between gap-2 rounded-md border border-[#E8A317] bg-[#E8A317]/15 px-3 py-2 text-xs font-medium text-[#14213D]">
+        <div className="flex items-center justify-between gap-2 rounded-md border border-[#C8362D]/40 bg-[#C8362D]/10 px-3 py-2 text-xs font-medium text-[#C8362D]">
           <span className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             {error}
@@ -206,25 +206,31 @@ export function OverviewClient({
 
       {/* 4 Primary Metric Tiles */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-md border border-[var(--border)] bg-[var(--card)] p-4">
+        <div className="rounded-lg border border-[var(--border)] border-t-4 border-t-[#0B5563] bg-[var(--card)] p-4">
           <div className="text-xs font-medium text-[var(--muted-foreground)]">Contacted</div>
-          <div className="mt-1 font-mono text-2xl font-semibold">{metrics.contacted}</div>
+          <div className="mt-1 font-mono text-2xl font-semibold text-[#17252A]">
+            {metrics.contacted}
+          </div>
           <div className="mt-1 text-[11px] text-[var(--muted-foreground)]">
             Conversations with outbound opener
           </div>
         </div>
 
-        <div className="rounded-md border border-[var(--border)] bg-[var(--card)] p-4">
-          <div className="text-xs font-medium text-[var(--muted-foreground)]">Resolved (TMS Verified)</div>
-          <div className="mt-1 font-mono text-2xl font-semibold text-[#177E5B]">{metrics.resolved}</div>
+        <div className="rounded-lg border border-[var(--border)] border-t-4 border-t-[#0B5563] bg-[var(--card)] p-4">
+          <div className="text-xs font-medium text-[var(--muted-foreground)]">
+            Resolved (TMS Verified)
+          </div>
+          <div className="mt-1 font-mono text-2xl font-semibold text-[#0B5563]">
+            {metrics.resolved}
+          </div>
           <div className="mt-1 text-[11px] text-[var(--muted-foreground)]">
             Rescued {metrics.rescued} · RTO {metrics.rtoConfirmed}
           </div>
         </div>
 
-        <div className="rounded-md border border-[var(--border)] bg-[var(--card)] p-4">
+        <div className="rounded-lg border border-[var(--border)] border-t-4 border-t-[#F5B301] bg-[var(--card)] p-4">
           <div className="text-xs font-medium text-[var(--muted-foreground)]">Rescued %</div>
-          <div className="mt-1 font-mono text-2xl font-semibold text-[#177E5B]">
+          <div className="mt-1 font-mono text-2xl font-semibold text-[#0B5563]">
             {metrics.rescuedPct === null ? "No data yet" : `${metrics.rescuedPct}%`}
           </div>
           <div className="mt-1 text-[11px] text-[var(--muted-foreground)]">
@@ -232,9 +238,11 @@ export function OverviewClient({
           </div>
         </div>
 
-        <div className="rounded-md border border-[var(--border)] bg-[var(--card)] p-4">
-          <div className="text-xs font-medium text-[var(--muted-foreground)]">Median Resolve Time</div>
-          <div className="mt-1 font-mono text-2xl font-semibold">
+        <div className="rounded-lg border border-[var(--border)] border-t-4 border-t-[#D2E0E0] bg-[var(--card)] p-4">
+          <div className="text-xs font-medium text-[var(--muted-foreground)]">
+            Median Resolve Time
+          </div>
+          <div className="mt-1 font-mono text-2xl font-semibold text-[#17252A]">
             {formatDuration(metrics.medianResolveSec)}
           </div>
           <div className="mt-1 text-[11px] text-[var(--muted-foreground)]">
@@ -244,24 +252,32 @@ export function OverviewClient({
       </div>
 
       {/* Secondary Tiles: RTO, Escalated, Unknown writes, Cost per rescue */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-md border border-[var(--border)] bg-[var(--card)] p-3.5">
+      <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] bg-[var(--card)] lg:grid-cols-4 lg:divide-y-0">
+        <div className="p-3.5">
           <div className="text-xs text-[var(--muted-foreground)]">RTO Confirmed</div>
-          <div className="mt-1 font-mono text-lg font-semibold">{metrics.rtoConfirmed}</div>
+          <div className="mt-1 font-mono text-lg font-semibold text-[#17252A]">
+            {metrics.rtoConfirmed}
+          </div>
         </div>
-        <div className="rounded-md border border-[var(--border)] bg-[var(--card)] p-3.5">
+        <div className="p-3.5">
           <div className="text-xs text-[var(--muted-foreground)]">Escalated</div>
-          <div className="mt-1 font-mono text-lg font-semibold text-[#C2413B]">
+          <div className="mt-1 font-mono text-lg font-semibold text-[#C8362D]">
             {metrics.escalated}
           </div>
         </div>
-        <div className="rounded-md border border-[var(--border)] bg-[var(--card)] p-3.5">
+        <div className="p-3.5">
           <div className="text-xs text-[var(--muted-foreground)]">Unknown Writes</div>
-          <div className="mt-1 font-mono text-lg font-semibold">{metrics.unknownWrites}</div>
+          <div
+            className={`mt-1 font-mono text-lg font-semibold ${
+              metrics.unknownWrites > 0 ? "text-[#C8362D]" : "text-[#17252A]"
+            }`}
+          >
+            {metrics.unknownWrites}
+          </div>
         </div>
-        <div className="rounded-md border border-[var(--border)] bg-[var(--card)] p-3.5">
+        <div className="p-3.5">
           <div className="text-xs text-[var(--muted-foreground)]">₹ per Rescue (LLM)</div>
-          <div className="mt-1 font-mono text-lg font-semibold">
+          <div className="mt-1 font-mono text-lg font-semibold text-[#17252A]">
             {metrics.llm.costPerRescueInr === null
               ? "No data yet"
               : `₹${metrics.llm.costPerRescueInr}`}
@@ -321,9 +337,9 @@ export function OverviewClient({
                       <td className="py-2 pr-2 font-sans font-medium">{r.reasonCode}</td>
                       <td className="px-2 py-2">{r.total}</td>
                       <td className="px-2 py-2">{r.contacted}</td>
-                      <td className="px-2 py-2 text-[#177E5B]">{r.rescued}</td>
+                      <td className="px-2 py-2 font-semibold text-[#0B5563]">{r.rescued}</td>
                       <td className="px-2 py-2">{r.rto}</td>
-                      <td className="pl-2 py-2 text-[#C2413B]">{r.escalated}</td>
+                      <td className="pl-2 py-2 font-semibold text-[#C8362D]">{r.escalated}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -356,7 +372,7 @@ export function OverviewClient({
                       </Link>{" "}
                       · {w.opType} ({w.status}, {w.attempts} attempts)
                       {w.lastError && (
-                        <div className="font-mono text-[11px] text-[#C2413B]">{w.lastError}</div>
+                        <div className="font-mono text-[11px] text-[#C8362D]">{w.lastError}</div>
                       )}
                     </div>
                   </li>
