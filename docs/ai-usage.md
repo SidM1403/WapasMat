@@ -162,3 +162,10 @@ Tracks AI assistance used during WapasMat development.
 - **Tool/Model:** Claude (Claude Sonnet 5.6), claude.ai
 - **Work done:** analysed the pilot pack; wrote the build blueprint and phase prompts; gave step-by-step setup and deployment guidance; reviewed Antigravity's reports and screenshots of the live app; reviewed and edited `README.md`, `ARCHITECTURE.md`, `docs/discovery.md` and this log.
 - **Human work (Sid):** ran the phases, configured GitHub, Vercel and Supabase, and tested the live app by hand. Those screenshots surfaced the shared-phone opt-out bug and the wrong RTO reason.
+
+## 2026-12-27 — Public Home Page (`/`)
+- **Tool/Model:** Antigravity agent (Gemini)
+- **Work done:**
+  - Replaced redirect-only `src/app/page.tsx` with a responsive public landing page at `/` using existing theme tokens, showing WapasMat's summary, the 3 workflow steps, lost-reply protection, human takeover, an `Open ops desk` button to `/login`, test login credentials (`ops@wapasmat.local` / `WapasMatDemo!2026`), and the GitHub repository link without touching `/api`, `/login`, or `/c/[token]`.
+  - Added `tests/unit/home-page.test.tsx`.
+- **Verification:** Ran `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm build`.
