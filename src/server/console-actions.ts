@@ -13,6 +13,7 @@ import {
 import { renderVerifiedReply } from "@/engine/machine";
 import {
   isActionAllowed,
+  parseFixedRtoReason,
   validateDeliveryDate,
   validateDeliverySlot,
 } from "@/engine/validate";
@@ -617,7 +618,14 @@ export async function executeAgentAction(
     if (!parsed.success) {
       throw new ActionValidationError("INVALID_PAYLOAD", "RTO reason is required");
     }
-    validatedPayload = parsed.data;
+    const fixedReason = parseFixedRtoReason(parsed.data.reason);
+    if (!fixedReason) {
+      throw new ActionValidationError(
+        "INVALID_PAYLOAD",
+        "RTO reason must be one of the fixed standard reasons",
+      );
+    }
+    validatedPayload = { reason: fixedReason };
   }
 
   const prevSlots = (conv.slots ?? {}) as Record<string, unknown>;

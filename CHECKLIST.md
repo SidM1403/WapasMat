@@ -30,5 +30,5 @@ Track progress against `Blueprint.md`. Update after each task.
 - [x] **P5:** LLM fallback and masking — `src/ai/{mask,prompt,llm}.ts`, canary tests, `--hybrid` eval run
 - [x] **P6:** Sync, webhook, tick, STOP — `sync.ts`, `tick.ts`, `/api/internal/tick`, webhook, `/api/sync`, `drizzle/cron.sql`
 - [x] **P7:** Console and customer chat — auth, queue, shipment, chat, takeover, overview (settings & eval report skipped), Playwright smoke
-- [ ] **P8:** Hardening — full checks, security/contract audit, gitleaks, `scripts/replay-demo.ts`
+- [x] **P8:** Hardening — customer chat mobile/desktop layout & badge fix, 401/404 auth matrix, log PII/secret audit, STOP under human takeover & concurrent takeover guards
 - [ ] **P9:** Documentation and submission — `README.md`, `ARCHITECTURE.md`, `docs/discovery.md`, `docs/demo.md`, final verification

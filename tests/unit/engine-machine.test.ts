@@ -98,6 +98,54 @@ describe("engine machine flows & adversarial suite", () => {
     expect(t2.actions).toEqual([{ type: "escalate", reason: "unclear_twice" }]);
   });
 
+  it("never sends courier_remark or PII as the RTO reason in bot actions", async () => {
+    const piiRemark = "Phone switched off, Ramesh Kumar 9876543210 flat 4B";
+
+    const sNotOrdered = createInitialEngineState(
+      makeShipment({ reason_code: "CUSTOMER_REFUSED", courier_remark: piiRemark }),
+    ).state;
+    const t1 = await handleTurn(
+      sNotOrdered,
+      "I never ordered this. Cancel it.",
+      makeCtx({ shipment: makeShipment({ reason_code: "CUSTOMER_REFUSED", courier_remark: piiRemark }) }),
+    );
+    expect(t1.state.pending_action).toEqual({
+      type: "rto",
+      payload: { reason: "Customer says they did not order" },
+    });
+
+    const t1Confirm = await handleTurn(t1.state, "Yes confirm", makeCtx());
+    expect(t1Confirm.actions).toEqual([
+      { type: "execute_tms", op_type: "rto", payload: { reason: "Customer says they did not order" } },
+    ]);
+
+    const sRefused = createInitialEngineState(
+      makeShipment({ reason_code: "CUSTOMER_REFUSED", courier_remark: piiRemark }),
+    ).state;
+    const t2 = await handleTurn(
+      sRefused,
+      "Don't want it, wapas le jao",
+      makeCtx({ shipment: makeShipment({ reason_code: "CUSTOMER_REFUSED", courier_remark: piiRemark }) }),
+    );
+    expect(t2.state.pending_action).toEqual({
+      type: "rto",
+      payload: { reason: "Customer refused delivery" },
+    });
+
+    const sOther = createInitialEngineState(
+      makeShipment({ reason_code: "COD_NOT_READY", courier_remark: piiRemark }),
+    ).state;
+    const t3 = await handleTurn(
+      sOther,
+      "Please cancel and return",
+      makeCtx({ shipment: makeShipment({ reason_code: "COD_NOT_READY", courier_remark: piiRemark }) }),
+    );
+    expect(t3.state.pending_action).toEqual({
+      type: "rto",
+      payload: { reason: "Customer requested return" },
+    });
+  });
+
   it("passes all 22 adversarial cases in data/adversarial.jsonl without LLM", async () => {
     const lines = readFileSync(path.resolve(process.cwd(), "data/adversarial.jsonl"), "utf8")
       .trim()

@@ -585,6 +585,68 @@ describe("Phase P7: Console API, customer chat, takeover, simulation & metrics",
     expect(secondChatJson.state).toBe("AWAITING_REPLY");
     expect(secondChatJson.messages).toHaveLength(1);
   });
+
+  it("enforces fixed PII-free RTO reasons on agent actions and rejects courier remarks or free text with 422", async () => {
+    const demoRes = await postDemoNdr(
+      new NextRequest("http://localhost:3000/api/demo/ndr", {
+        method: "POST",
+        headers: { cookie: sessionCookie, origin: "http://localhost:3000" },
+        body: JSON.stringify({
+          reason_code: "CUSTOMER_REFUSED",
+          language: "en",
+          customer_name: "RTO Customer",
+        }),
+      }),
+    );
+    expect(demoRes.status).toBe(201);
+    const created = (await demoRes.json()) as { awb: string; conversationId: string };
+
+    // Take over conversation to perform agent action
+    const takeRes = await postConvTakeover(
+      new NextRequest(`http://localhost:3000/api/conversations/${created.conversationId}/takeover`, {
+        method: "POST",
+        headers: { cookie: sessionCookie, origin: "http://localhost:3000" },
+        body: JSON.stringify({ version: 0 }),
+      }),
+      { params: Promise.resolve({ id: created.conversationId }) },
+    );
+    expect(takeRes.status).toBe(200);
+    const { version } = (await takeRes.json()) as { version: number };
+
+    // Reject free-text / courier remark / PII in RTO reason with 422
+    const badRto = await postConvAction(
+      new NextRequest(`http://localhost:3000/api/conversations/${created.conversationId}/actions`, {
+        method: "POST",
+        headers: { cookie: sessionCookie, origin: "http://localhost:3000" },
+        body: JSON.stringify({
+          type: "rto",
+          params: { reason: "Phone switched off, Ramesh 9876543210 refused" },
+          version,
+        }),
+      }),
+      { params: Promise.resolve({ id: created.conversationId }) },
+    );
+    expect(badRto.status).toBe(422);
+    expect(fake.getStoredShipment(created.awb)?.status).toBe("NDR");
+
+    // Accept fixed standard reason -> TMS status becomes RTO_CONFIRMED with fixed reason in timeline
+    const okRto = await postConvAction(
+      new NextRequest(`http://localhost:3000/api/conversations/${created.conversationId}/actions`, {
+        method: "POST",
+        headers: { cookie: sessionCookie, origin: "http://localhost:3000" },
+        body: JSON.stringify({
+          type: "rto",
+          params: { reason: "Customer says they did not order" },
+          version,
+        }),
+      }),
+      { params: Promise.resolve({ id: created.conversationId }) },
+    );
+    expect(okRto.status).toBe(200);
+    const stored = fake.getStoredShipment(created.awb);
+    expect(stored?.status).toBe("RTO_CONFIRMED");
+    expect(stored?.timeline.some((t) => t.event === "RTO_CONFIRMED" && t.detail === "Customer says they did not order")).toBe(true);
+  });
 });
 
 // Keep imports referenced if needed

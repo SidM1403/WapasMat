@@ -27,6 +27,7 @@ import {
   formatSlotLabel,
   getIstParts,
   isActionAllowed,
+  resolveBotRtoReason,
   validateDeliveryDate,
   validateDeliverySlot,
   validRangeLabel,
@@ -596,7 +597,7 @@ export async function handleTurn(
     next.slots.choice = "rto";
     next.pending_action = {
       type: "rto",
-      payload: { reason: ctx.shipment.courier_remark || "Customer requested return" },
+      payload: { reason: resolveBotRtoReason(text, ctx.shipment.reason_code) },
     };
     return buildConfirmationResult(next, lang);
   }

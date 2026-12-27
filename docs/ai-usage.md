@@ -140,3 +140,13 @@ Tracks AI assistance used during WapasMat development.
 - **Note for `ARCHITECTURE.md` (P9):**
   - Trade-off to document under Opt-Out / Privacy Boundaries: shared synthetic TMS sandbox placeholder numbers do not identify a person and are excluded from cross-shipment `opt_outs` matching (`phone_hash` treated as `null`); opt-out for those shipments is enforced at the single conversation/shipment level plus TMS `POST /v1/shipments/{awb}/opt-out`, assuming production D2C customers have distinct phone numbers while preventing one sandbox test `STOP` from blocking unrelated demo/eval NDRs.
 - **Verification:** Ran `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm build`.
+
+## 2026-12-27 — Phase 8 (Short Hardening: Chat UI, Auth Matrix, PII Logging, STOP & Takeover)
+- **Tool/Model:** Antigravity agent (Gemini)
+- **Work done:**
+  - Hardened `src/components/customer-chat-client.tsx`: bounded outer container (`h-[100dvh] max-h-[100dvh] overflow-hidden`), scrollable message area (`min-h-0 flex-1 overflow-x-hidden overflow-y-auto`), wrapped bubbles (`[overflow-wrap:anywhere]`), kept composer `<input>` (`w-0 min-w-0 flex-1`) and send button visible on desktop and 360 px phones, and replaced the internal state badge with `"Chat closed"` rendered only when closed.
+  - Fixed two real edge-case bugs in `src/server/orchestrator.ts`: (1) explicit `STOP` now works even during `human` takeover or `HUMAN` state (enforcing local opt-out, setting `OPTED_OUT`, sending single `optout.ack`, blocking future agent replies, and writing TMS opt-out while keeping non-STOP human replies muted); (2) concurrent `takeoverConversation` during an active turn returns `{ messages: [] }` cleanly on version mismatch instead of throwing a `409` retry prompt after the customer message was stored.
+  - Audited every private route for `401` without login (`401` on `/api/internal/tick` without Bearer secret, `404` on disabled `/api/eval/*` and unknown webhooks) and verified `log.ts` strips banned personal/secret fields.
+  - Fixed RTO reason construction in `src/engine/validate.ts`, `src/engine/machine.ts`, `src/server/console-actions.ts`, and `src/components/shipment-detail-client.tsx`: stopped copying `courier_remark` or free-text PII into `POST /rto` payloads; both bot and agent RTO actions now allow only fixed customer-intent reasons (`Customer says they did not order`, `Customer refused delivery`, `Customer requested return`).
+  - Added `tests/unit/customer-chat-ui.test.tsx`, `tests/integration/p8-security-hardening.test.ts`, plus RTO reason tests in `tests/unit/engine-machine.test.ts` and `tests/integration/console-api.test.ts`; updated `CHECKLIST.md` (`[x] P8`).
+- **Verification:** Ran `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm build`.

@@ -64,7 +64,7 @@ export async function sendOutbound(
       }
     }
 
-    if (input.sender === "bot" && conv.mode === "human") {
+    if (input.sender === "bot" && conv.mode === "human" && !input.allowOptOutAck) {
       return { sent: false, reason: "human_mode" as const, message: null };
     }
 

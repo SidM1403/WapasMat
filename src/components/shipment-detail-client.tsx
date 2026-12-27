@@ -13,6 +13,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FIXED_RTO_REASONS } from "@/engine/validate";
 import { useVisibilityPoll } from "./use-visibility-poll";
 
 interface AttemptEntry {
@@ -147,7 +148,11 @@ export function ShipmentDetailClient({ initial }: { initial: ShipmentDetailData 
   const [addrLandmark, setAddrLandmark] = useState(initial.shipment.landmark ?? "");
   const [addrCity, setAddrCity] = useState(initial.shipment.city ?? "");
   const [addrPincode, setAddrPincode] = useState(initial.shipment.pincode ?? "");
-  const [rtoReason, setRtoReason] = useState("Customer requested return");
+  const [rtoReason, setRtoReason] = useState<string>(
+    initial.ndr?.reasonCode === "CUSTOMER_REFUSED"
+      ? "Customer refused delivery"
+      : "Customer requested return",
+  );
   const [confirmPending, setConfirmPending] = useState(false);
 
   // Close form
@@ -751,13 +756,18 @@ export function ShipmentDetailClient({ initial }: { initial: ShipmentDetailData 
                       )}
 
                       {actionType === "rto" && (
-                        <input
-                          type="text"
-                          placeholder="RTO reason"
+                        <select
+                          aria-label="RTO reason"
                           value={rtoReason}
                           onChange={(e) => setRtoReason(e.target.value)}
                           className="w-full rounded border border-[var(--input)] bg-white px-2.5 py-1.5 text-xs"
-                        />
+                        >
+                          {FIXED_RTO_REASONS.map((reason) => (
+                            <option key={reason} value={reason}>
+                              {reason}
+                            </option>
+                          ))}
+                        </select>
                       )}
 
                       <div className="mt-3 flex items-center justify-end gap-2">

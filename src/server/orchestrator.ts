@@ -14,6 +14,8 @@ import {
 } from "@/db/schema";
 import { createInitialEngineState, handleTurn, renderVerifiedReply } from "@/engine/machine";
 import { renderTemplate } from "@/engine/messages";
+import { normalizeText } from "@/engine/normalize";
+import { parseOptOut } from "@/engine/parsers";
 import type {
   BrandConfig,
   EngineContext,
@@ -805,7 +807,14 @@ export async function processConversationTurn(
 
     const { shipment, ndr, tenant, optedOut } = inboundInfo;
 
-    if (optedOut || leased.mode === "human" || leased.state === "CLOSED" || leased.state === "HUMAN") {
+    const normalizedText = normalizeText(input.text);
+    const isHumanModeOrState = leased.mode === "human" || leased.state === "HUMAN";
+    const isExplicitStop = parseOptOut(normalizedText) === "opt_out";
+
+    if (optedOut || leased.state === "CLOSED") {
+      return { messages: [] };
+    }
+    if (isHumanModeOrState && !isExplicitStop) {
       return { messages: [] };
     }
 
@@ -813,8 +822,12 @@ export async function processConversationTurn(
     const brandConfig = await loadBrandConfig(deps.db, shipment.brand);
     const facts = toShipmentFacts(shipment, ndr);
     const currentEngineState = dbConvToEngineState(leased);
+    const turnInputState =
+      isHumanModeOrState && isExplicitStop
+        ? { ...currentEngineState, state: "AWAITING_REPLY" as const }
+        : currentEngineState;
 
-    const engineResult = await handleTurn(currentEngineState, input.text, {
+    const engineResult = await handleTurn(turnInputState, input.text, {
       now: turnNow,
       brandConfig,
       shipment: facts,
@@ -864,7 +877,25 @@ export async function processConversationTurn(
       .where(and(eq(conversations.id, leased.id), eq(conversations.version, currentVersion)))
       .returning();
 
+    const hasLocalOptOut = engineResult.actions.some((a) => a.type === "opt_out_local");
+
     if (!updatedConv) {
+      if (!hasLocalOptOut) {
+        const [latest] = await deps.db
+          .select({ mode: conversations.mode, state: conversations.state })
+          .from(conversations)
+          .where(eq(conversations.id, leased.id))
+          .limit(1);
+        if (
+          latest &&
+          (latest.mode === "human" ||
+            latest.state === "HUMAN" ||
+            latest.state === "OPTED_OUT" ||
+            latest.state === "CLOSED")
+        ) {
+          return { messages: [] };
+        }
+      }
       throw new LeaseBusyError("Conversation modified concurrently");
     }
     currentVersion = updatedConv.version;
@@ -875,7 +906,6 @@ export async function processConversationTurn(
 
     // STOP: local block FIRST (phone-level for real numbers, shipment-scoped for shared sandbox numbers),
     // send single optout.ack, THEN call TMS opt-out
-    const hasLocalOptOut = engineResult.actions.some((a) => a.type === "opt_out_local");
     if (hasLocalOptOut) {
       if (effectivePhoneHash) {
         await deps.db

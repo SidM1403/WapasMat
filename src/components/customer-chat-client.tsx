@@ -48,7 +48,6 @@ export function CustomerChatClient({
   initial: InitialChatState;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>(initial.messages);
-  const [state, setState] = useState(initial.state);
   const [closed, setClosed] = useState(initial.closed);
   const [optedOut, setOptedOut] = useState(initial.optedOut);
   const [draft, setDraft] = useState("");
@@ -63,7 +62,6 @@ export function CustomerChatClient({
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = (await resp.json()) as InitialChatState;
       setMessages(data.messages);
-      setState(data.state);
       setClosed(data.closed);
       setOptedOut(data.optedOut);
       setPollError(false);
@@ -111,7 +109,7 @@ export function CustomerChatClient({
   }
 
   return (
-    <div className="mx-auto flex h-[100dvh] w-full max-w-[360px] flex-col border-x border-[var(--border)] bg-[var(--background)] sm:max-w-[400px]">
+    <div className="mx-auto flex h-[100dvh] max-h-[100dvh] w-full max-w-[360px] flex-col overflow-hidden border-x border-[var(--border)] bg-[var(--background)] sm:max-w-[420px]">
       {/* Header */}
       <header className="shrink-0 border-b border-[var(--border)] bg-[#14213D] px-4 py-3 text-white">
         <div className="flex items-center justify-between gap-2">
@@ -121,9 +119,11 @@ export function CustomerChatClient({
               Automated assistant · Order ...{initial.awbLast4}
             </p>
           </div>
-          <span className="shrink-0 rounded bg-white/15 px-2 py-0.5 font-mono text-[10px]">
-            {state}
-          </span>
+          {closed && (
+            <span className="shrink-0 rounded bg-white/15 px-2 py-0.5 text-[10px] font-medium">
+              Chat closed
+            </span>
+          )}
         </div>
         <p className="mt-1 text-[10px] text-white/65">
           Reply STOP anytime to opt out of delivery messages.
@@ -137,13 +137,13 @@ export function CustomerChatClient({
       )}
 
       {/* Messages */}
-      <div className="flex-1 space-y-2.5 overflow-y-auto px-3 py-4 font-sans">
+      <div className="min-h-0 flex-1 space-y-2.5 overflow-x-hidden overflow-y-auto px-3 py-4 font-sans">
         {messages.map((m) => {
           const isCustomer = m.direction === "inbound";
           return (
             <div
               key={m.id}
-              className={`flex flex-col ${isCustomer ? "items-end" : "items-start"}`}
+              className={`flex min-w-0 flex-col ${isCustomer ? "items-end" : "items-start"}`}
             >
               {m.sender === "agent" && (
                 <span className="mb-0.5 px-1 text-[10px] font-semibold uppercase text-[#E8A317]">
@@ -151,7 +151,7 @@ export function CustomerChatClient({
                 </span>
               )}
               <div
-                className={`max-w-[85%] break-words rounded-lg px-3 py-2 text-sm leading-relaxed ${
+                className={`max-w-[85%] break-words [overflow-wrap:anywhere] rounded-lg px-3 py-2 text-sm leading-relaxed ${
                   isCustomer
                     ? "bg-[#14213D] text-white"
                     : "border border-[var(--border)] bg-white text-[var(--foreground)]"
@@ -203,7 +203,7 @@ export function CustomerChatClient({
       {/* Composer */}
       <form
         onSubmit={handleSubmit}
-        className="flex shrink-0 items-center gap-2 border-t border-[var(--border)] bg-white p-2.5"
+        className="flex w-full shrink-0 items-center gap-2 border-t border-[var(--border)] bg-white p-2.5"
       >
         <input
           type="text"
@@ -213,13 +213,13 @@ export function CustomerChatClient({
           maxLength={1000}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          className="min-w-0 flex-1 rounded-md border border-[var(--input)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] focus:border-[#14213D] focus:outline-none disabled:opacity-60"
+          className="w-0 min-w-0 flex-1 rounded-md border border-[var(--input)] bg-[var(--background)] px-3 py-2 text-sm text-[var(--foreground)] focus:border-[#14213D] focus:outline-none disabled:opacity-60"
         />
         <button
           type="submit"
           aria-label="Send reply"
           disabled={sending || closed || !draft.trim()}
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#14213D] text-white disabled:opacity-50"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[#14213D] text-white transition-opacity hover:bg-[#14213D]/90 disabled:cursor-not-allowed disabled:bg-[#14213D]/55"
         >
           <Send className="h-4 w-4" />
         </button>

@@ -1,4 +1,4 @@
-import { normalizeText } from "./normalize";
+import { normalizeText, unicodeWordRegex } from "./normalize";
 import type { BrandConfig, DateRef, DeliverySlot, Language } from "./types";
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -225,4 +225,41 @@ export function isActionAllowed(
   action: "reattempt" | "address" | "payment_mode" | "rto",
 ): boolean {
   return brandConfig.allowed_actions.includes(action);
+}
+
+export const FIXED_RTO_REASONS = [
+  "Customer says they did not order",
+  "Customer refused delivery",
+  "Customer requested return",
+] as const;
+
+export type FixedRtoReason = (typeof FIXED_RTO_REASONS)[number];
+
+const NOT_ORDERED_RTO_RE = unicodeWordRegex(
+  "never\\s+ordered|not\\s+ordered|didn't\\s+order|did\\s+not\\s+order|order\\s+(?:hi\\s+)?nahi\\s+kiya|ऑर्डर\\s+नहीं\\s+किया|ஆர்டர்\\s+செய்யவில்லை",
+);
+const REFUSED_RTO_RE = unicodeWordRegex(
+  "refused?|don't\\s+want|dont\\s+want|do\\s+not\\s+want|nahi\\s+chahiye|mat\\s+bhejo|मत\\s+भेजो|வேண்டாம்",
+);
+
+/**
+ * Picks a fixed, PII-free RTO reason from what the customer said/did — never courier remarks.
+ */
+export function resolveBotRtoReason(rawText: string, reasonCode: string): FixedRtoReason {
+  const text = normalizeText(rawText);
+  if (NOT_ORDERED_RTO_RE.test(text)) {
+    return "Customer says they did not order";
+  }
+  if (REFUSED_RTO_RE.test(text) || reasonCode === "CUSTOMER_REFUSED") {
+    return "Customer refused delivery";
+  }
+  return "Customer requested return";
+}
+
+export function parseFixedRtoReason(rawReason: unknown): FixedRtoReason | null {
+  if (typeof rawReason !== "string") return null;
+  const trimmed = rawReason.trim();
+  return (FIXED_RTO_REASONS as readonly string[]).includes(trimmed)
+    ? (trimmed as FixedRtoReason)
+    : null;
 }
