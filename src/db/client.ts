@@ -27,6 +27,10 @@ export function getDb(): Database {
   return dbInstance;
 }
 
+export function getPgClient(): Sql | null {
+  return pgClient;
+}
+
 export async function checkDbHealth(): Promise<boolean> {
   const db = getDb();
   await db.execute(sql`select 1`);

@@ -34,6 +34,8 @@ import {
   type TmsRequestContext,
   type TmsShipment,
   tmsShipmentSchema,
+  type TmsWebhookResponse,
+  tmsWebhookResponseSchema,
   type TmsWriteResponse,
   tmsWriteResponseSchema,
 } from "./schemas";
@@ -394,6 +396,20 @@ export class HttpTmsClient implements TmsClient {
       `/v1/shipments/${encodeURIComponent(awb)}/opt-out`,
       tmsWriteResponseSchema,
       { body, idempotencyKey, awb },
+    );
+  }
+
+  async registerWebhook(
+    ctx: TmsRequestContext,
+    url: string,
+  ): Promise<{ data: TmsWebhookResponse; meta: TmsCallMeta }> {
+    return this.requestOnce(
+      ctx,
+      ctx.kind ?? "write",
+      "POST",
+      "/v1/webhooks",
+      tmsWebhookResponseSchema,
+      { body: { url } },
     );
   }
 }

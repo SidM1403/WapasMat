@@ -4,13 +4,13 @@ Track progress against `Blueprint.md`. Update after each task.
 
 ## Features (F1–F15)
 
-- [ ] **F1 (P0):** NDR ingestion (`GET /v1/ndr` paginated resumable sync, webhook upsert, timeline entries)
+- [x] **F1 (P0):** NDR ingestion (`GET /v1/ndr` paginated resumable sync, webhook upsert, timeline entries)
 - [ ] **F2 (P0):** Outreach (opt-out check, reason-specific opener in preferred language, batch ≤25)
 - [ ] **F3 (P0):** Customer chat (`/c/{token}`, 360 px mobile layout, Devanagari & Tamil, 2 s poll, `client_msg_id` retry)
 - [x] **F4 (P0):** Conversation engine (pure state machine, 4 languages, local parsers, masked LLM fallback)
-- [ ] **F5 (P0):** Confirmed write-back (outbox, `Idempotency-Key`, GET-before-resend verification, reconciliation)
+- [x] **F5 (P0):** Confirmed write-back (outbox, `Idempotency-Key`, GET-before-resend verification, reconciliation)
 - [ ] **F6 (P0):** Reminder and escalation (single idempotent reminder, escalate to "Needs you")
-- [ ] **F7 (P0):** STOP opt-out (local block first, confirmation, TMS opt-out retried until done, silence)
+- [x] **F7 (P0):** STOP opt-out (local block first, confirmation, TMS opt-out retried until done, silence)
 - [ ] **F8 (P0):** Shipment queue (server-side filters, AWB search, 5 s poll, "Needs you" tab)
 - [ ] **F9 (P0):** Shipment detail and timeline (knock trail, conversation, TMS proof panel, append-only timeline)
 - [ ] **F10 (P0):** Human takeover (version-checked takeover/release, composer, validated agent actions)
@@ -28,7 +28,7 @@ Track progress against `Blueprint.md`. Update after each task.
 - [x] **P3:** Conversation engine and harness — `data/adversarial.jsonl`, `src/engine/`, table-driven parser tests, `scripts/eval.ts` (`--rules-only`)
 - [x] **P4:** Orchestrator and eval hooks — `orchestrator.ts`, `outbound.ts`, `/api/eval/conversations*`, `scripts/smoke-eval.ts`
 - [x] **P5:** LLM fallback and masking — `src/ai/{mask,prompt,llm}.ts`, canary tests, `--hybrid` eval run
-- [ ] **P6:** Sync, webhook, tick, STOP — `sync.ts`, `tick.ts`, `/api/internal/tick`, webhook, `/api/sync`, `drizzle/cron.sql`
+- [x] **P6:** Sync, webhook, tick, STOP — `sync.ts`, `tick.ts`, `/api/internal/tick`, webhook, `/api/sync`, `drizzle/cron.sql`
 - [ ] **P7:** Console and customer chat — auth, queue, shipment, chat, takeover, overview, settings, Playwright smoke
 - [ ] **P8:** Hardening — full checks, security/contract audit, gitleaks, `scripts/replay-demo.ts`
 - [ ] **P9:** Documentation and submission — `README.md`, `ARCHITECTURE.md`, `docs/discovery.md`, `docs/demo.md`, final verification

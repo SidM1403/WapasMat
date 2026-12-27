@@ -128,6 +128,9 @@ export const tmsErrorResponseSchema = z
   .passthrough();
 export type TmsErrorResponse = z.infer<typeof tmsErrorResponseSchema>;
 
+export const tmsWebhookResponseSchema = z.object({}).passthrough();
+export type TmsWebhookResponse = z.infer<typeof tmsWebhookResponseSchema>;
+
 export const reattemptPayloadSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "date must be YYYY-MM-DD"),
   slot: deliverySlotSchema,
@@ -226,6 +229,11 @@ export interface TmsClient {
     payload: OptOutPayload,
     idempotencyKey: string,
   ): Promise<{ data: TmsWriteResponse; meta: TmsCallMeta }>;
+
+  registerWebhook(
+    ctx: TmsRequestContext,
+    url: string,
+  ): Promise<{ data: TmsWebhookResponse; meta: TmsCallMeta }>;
 }
 
 export class TmsError extends Error {

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { and, eq, isNull, lt, notInArray, or } from "drizzle-orm";
 import { createLlmClassifier } from "@/ai/llm";
 import type { DbClient } from "@/db/client";
@@ -87,7 +88,12 @@ const DEFAULT_BRAND_CONFIG: BrandConfig = {
   languages: ["en", "hinglish", "hi", "ta"],
 };
 
-function getCryptoAndTiming(deps: OrchestratorDeps) {
+export function getCryptoAndTiming(
+  deps: Pick<
+    OrchestratorDeps,
+    "appEncKey" | "hashPepper" | "reminderDelayMinutes" | "escalateAfterMinutes"
+  >,
+) {
   const needsEnv =
     !deps.appEncKey ||
     !deps.hashPepper ||
@@ -145,7 +151,7 @@ export async function upsertNdrAndShipment(
   params: {
     tenantId: string;
     ndrItem: TmsNdrItem;
-    tmsShipment: TmsShipment;
+    tmsShipment?: TmsShipment;
     appEncKey: string;
     hashPepper: string;
     now: Date;
@@ -154,12 +160,20 @@ export async function upsertNdrAndShipment(
 ): Promise<{
   shipment: typeof shipments.$inferSelect;
   ndrEvent: typeof ndrEvents.$inferSelect;
+  ndrInserted: boolean;
 }> {
   const { tenantId, ndrItem, tmsShipment, appEncKey, hashPepper, now, source } = params;
   const rawPhone = ndrItem.customer.phone ?? "";
   const phoneEnc = rawPhone ? encryptSecret(rawPhone, appEncKey) : null;
   const phoneHash = rawPhone ? hashPhone(rawPhone, hashPepper) : null;
   const phoneLast4 = rawPhone ? normalizePhoneForHash(rawPhone).slice(-4) : null;
+
+  const line1 = tmsShipment?.address.line1 ?? ndrItem.address.line1;
+  const landmark = tmsShipment?.address.landmark ?? null;
+  const city = tmsShipment?.address.city ?? ndrItem.address.city;
+  const pincode = tmsShipment?.address.pincode ?? ndrItem.address.pincode;
+  const paymentMode = tmsShipment?.payment_mode ?? ndrItem.payment_mode;
+  const tmsStatus = tmsShipment?.status ?? "NDR";
 
   const [shipment] = await db
     .insert(shipments)
@@ -172,37 +186,44 @@ export async function upsertNdrAndShipment(
       phoneHash,
       phoneLast4,
       preferredLanguage: ndrItem.customer.preferred_language ?? null,
-      line1: tmsShipment.address.line1,
-      landmark: tmsShipment.address.landmark ?? null,
-      city: tmsShipment.address.city,
-      pincode: tmsShipment.address.pincode,
-      paymentMode: tmsShipment.payment_mode,
+      line1,
+      landmark,
+      city,
+      pincode,
+      paymentMode,
       codAmount: Math.round(ndrItem.cod_amount),
       items: ndrItem.items,
-      tmsStatus: tmsShipment.status,
+      tmsStatus,
       syncedAt: now,
     })
     .onConflictDoUpdate({
       target: [shipments.tenantId, shipments.awb],
-      set: {
-        brand: ndrItem.brand,
-        preferredLanguage: ndrItem.customer.preferred_language ?? null,
-        line1: tmsShipment.address.line1,
-        landmark: tmsShipment.address.landmark ?? null,
-        city: tmsShipment.address.city,
-        pincode: tmsShipment.address.pincode,
-        paymentMode: tmsShipment.payment_mode,
-        codAmount: Math.round(ndrItem.cod_amount),
-        tmsStatus: tmsShipment.status,
-        syncedAt: now,
-      },
+      set: tmsShipment
+        ? {
+            brand: ndrItem.brand,
+            preferredLanguage: ndrItem.customer.preferred_language ?? null,
+            line1,
+            landmark,
+            city,
+            pincode,
+            paymentMode,
+            codAmount: Math.round(ndrItem.cod_amount),
+            tmsStatus,
+            syncedAt: now,
+          }
+        : {
+            brand: ndrItem.brand,
+            preferredLanguage: ndrItem.customer.preferred_language ?? null,
+            codAmount: Math.round(ndrItem.cod_amount),
+            syncedAt: now,
+          },
     })
     .returning();
 
   const ndrStatus = ndrItem.status ?? "open";
   const attemptedAt = ndrItem.attempted_at ? new Date(ndrItem.attempted_at) : now;
 
-  const [ndrEvent] = await db
+  const [createdNdr] = await db
     .insert(ndrEvents)
     .values({
       tenantId,
@@ -216,17 +237,26 @@ export async function upsertNdrAndShipment(
       source,
       createdAt: now,
     })
-    .onConflictDoUpdate({
-      target: [ndrEvents.tenantId, ndrEvents.ndrId],
-      set: {
+    .onConflictDoNothing({ target: [ndrEvents.tenantId, ndrEvents.ndrId] })
+    .returning();
+
+  let ndrEvent = createdNdr;
+  const ndrInserted = Boolean(createdNdr);
+
+  if (!ndrEvent) {
+    const [updatedNdr] = await db
+      .update(ndrEvents)
+      .set({
         reasonCode: ndrItem.reason_code,
         courierRemark: ndrItem.courier_remark ?? null,
         attemptNo: ndrItem.attempt_no,
         attemptedAt,
         status: ndrStatus,
-      },
-    })
-    .returning();
+      })
+      .where(and(eq(ndrEvents.tenantId, tenantId), eq(ndrEvents.ndrId, ndrItem.ndr_id)))
+      .returning();
+    ndrEvent = updatedNdr;
+  }
 
   await db
     .insert(timelineEvents)
@@ -242,10 +272,10 @@ export async function upsertNdrAndShipment(
     })
     .onConflictDoNothing({ target: timelineEvents.dedupeKey });
 
-  return { shipment: shipment!, ndrEvent: ndrEvent! };
+  return { shipment: shipment!, ndrEvent: ndrEvent!, ndrInserted };
 }
 
-async function loadBrandConfig(db: DbClient, brand: string): Promise<BrandConfig> {
+export async function loadBrandConfig(db: DbClient, brand: string): Promise<BrandConfig> {
   const [row] = await db
     .select()
     .from(brandConfigs)
@@ -262,7 +292,7 @@ async function loadBrandConfig(db: DbClient, brand: string): Promise<BrandConfig
   };
 }
 
-function toShipmentFacts(
+export function toShipmentFacts(
   shipment: typeof shipments.$inferSelect,
   ndr: typeof ndrEvents.$inferSelect,
 ): ShipmentFacts {
@@ -300,13 +330,185 @@ function mapTmsFailure(err: unknown): never {
   throw err;
 }
 
+export async function startConversationForNdr(
+  deps: Pick<OrchestratorDeps, "db" | "reminderDelayMinutes" | "escalateAfterMinutes" | "appEncKey" | "hashPepper">,
+  input: {
+    tenantId: string;
+    shipment: typeof shipments.$inferSelect;
+    ndrEvent: typeof ndrEvents.$inferSelect;
+    tmsOptedOut?: boolean;
+    channel: "web" | "eval";
+    actor: string;
+    reuseActiveOnly?: boolean;
+    now: Date;
+  },
+): Promise<{ conversationId: string; created: boolean; optedOut: boolean; messages: Array<{ text: string }> }> {
+  const { reminderDelayMinutes, escalateAfterMinutes } = getCryptoAndTiming(deps);
+  const { tenantId, shipment, ndrEvent, channel, actor, now: currentNow } = input;
+
+  // Check local or TMS opt-out
+  let isOptedOut = Boolean(input.tmsOptedOut);
+  if (shipment.phoneHash) {
+    const [opted] = await deps.db
+      .select({ tenantId: optOuts.tenantId })
+      .from(optOuts)
+      .where(and(eq(optOuts.tenantId, tenantId), eq(optOuts.phoneHash, shipment.phoneHash)))
+      .limit(1);
+    if (opted) {
+      isOptedOut = true;
+    } else if (isOptedOut) {
+      await deps.db
+        .insert(optOuts)
+        .values({ tenantId, phoneHash: shipment.phoneHash, createdAt: currentNow })
+        .onConflictDoNothing();
+    }
+  }
+
+  // Check for existing conversation (active-only for eval reuse, or any existing for webhook/auto-outreach)
+  const [existing] = await deps.db
+    .select()
+    .from(conversations)
+    .where(
+      input.reuseActiveOnly
+        ? and(
+            eq(conversations.ndrEventId, ndrEvent.id),
+            notInArray(conversations.state, ["RESOLVED", "CLOSED", "OPTED_OUT"]),
+          )
+        : eq(conversations.ndrEventId, ndrEvent.id),
+    )
+    .limit(1);
+
+  if (existing) {
+    if (isOptedOut || existing.state === "OPTED_OUT") {
+      return { conversationId: existing.id, created: false, optedOut: true, messages: [] };
+    }
+    const existingOutbound = await deps.db
+      .select({ body: messages.body })
+      .from(messages)
+      .where(and(eq(messages.conversationId, existing.id), eq(messages.direction, "outbound")))
+      .limit(1);
+    return {
+      conversationId: existing.id,
+      created: false,
+      optedOut: false,
+      messages: existingOutbound[0] ? [{ text: existingOutbound[0].body }] : [],
+    };
+  }
+
+  const brandConfig = await loadBrandConfig(deps.db, shipment.brand);
+  const facts = toShipmentFacts(shipment, ndrEvent);
+  const { state: initState, opener } = createInitialEngineState(facts, brandConfig);
+
+  if (isOptedOut) {
+    const [optedConv] = await deps.db
+      .insert(conversations)
+      .values({
+        tenantId,
+        shipmentId: shipment.id,
+        ndrEventId: ndrEvent.id,
+        channel,
+        state: "OPTED_OUT",
+        mode: "ai",
+        language: initState.language,
+        slots: initState.slots,
+        outcome: "opt_out",
+        createdAt: currentNow,
+      })
+      .onConflictDoNothing()
+      .returning();
+
+    const convId = optedConv?.id ?? ndrEvent.id;
+    return { conversationId: convId, created: Boolean(optedConv), optedOut: true, messages: [] };
+  }
+
+  const chatTokenHash = channel === "web" ? sha256Hex(randomBytes(24).toString("base64url")) : null;
+  const reminderDueAt = new Date(currentNow.getTime() + reminderDelayMinutes * 60_000);
+  const escalateAt = new Date(currentNow.getTime() + escalateAfterMinutes * 60_000);
+
+  const [createdConv] = await deps.db
+    .insert(conversations)
+    .values({
+      tenantId,
+      shipmentId: shipment.id,
+      ndrEventId: ndrEvent.id,
+      channel,
+      state: initState.state,
+      mode: "ai",
+      language: initState.language,
+      slots: { ...initState.slots, last_question: initState.last_question },
+      pendingAction: initState.pending_action,
+      unclearCount: initState.unclear_count,
+      chatTokenHash,
+      reminderDueAt,
+      escalateAt,
+      createdAt: currentNow,
+    })
+    .onConflictDoNothing()
+    .returning();
+
+  if (!createdConv) {
+    const [raced] = await deps.db
+      .select()
+      .from(conversations)
+      .where(
+        and(
+          eq(conversations.ndrEventId, ndrEvent.id),
+          notInArray(conversations.state, ["RESOLVED", "CLOSED", "OPTED_OUT"]),
+        ),
+      )
+      .limit(1);
+    if (!raced) throw new Error("Failed to create or locate active conversation");
+    const firstMsg = await deps.db
+      .select({ body: messages.body })
+      .from(messages)
+      .where(and(eq(messages.conversationId, raced.id), eq(messages.direction, "outbound")))
+      .limit(1);
+    return {
+      conversationId: raced.id,
+      created: false,
+      optedOut: false,
+      messages: firstMsg[0] ? [{ text: firstMsg[0].body }] : [],
+    };
+  }
+
+  await sendOutbound(deps.db, {
+    tenantId,
+    conversationId: createdConv.id,
+    phoneHash: shipment.phoneHash,
+    sender: "bot",
+    body: opener.text,
+    templateKey: opener.template_key,
+    now: currentNow,
+  });
+
+  await deps.db
+    .insert(timelineEvents)
+    .values({
+      tenantId,
+      shipmentId: shipment.id,
+      conversationId: createdConv.id,
+      type: "outreach_started",
+      actor,
+      summary: `Started ${channel} outreach (${initState.language})`,
+      dedupeKey: `outreach:${createdConv.id}`,
+      createdAt: currentNow,
+    })
+    .onConflictDoNothing({ target: timelineEvents.dedupeKey });
+
+  return {
+    conversationId: createdConv.id,
+    created: true,
+    optedOut: false,
+    messages: [{ text: opener.text }],
+  };
+}
+
 export async function startOrReuseEvalConversation(
   deps: OrchestratorDeps,
   input: { awb: string; tmsApiKey: string },
 ): Promise<{ conversation_id: string; messages: Array<{ text: string }> }> {
   const now = deps.now ?? (() => new Date());
-  const { appEncKey, hashPepper, reminderDelayMinutes, escalateAfterMinutes } =
-    getCryptoAndTiming(deps);
+  const { appEncKey, hashPepper } = getCryptoAndTiming(deps);
 
   const tenant = await ensureTenantForApiKey(deps.db, input.tmsApiKey, appEncKey);
   const tmsCtx = { tenantId: tenant.id, apiKey: input.tmsApiKey, kind: "read" as const };
@@ -337,162 +539,35 @@ export async function startOrReuseEvalConversation(
     source: "eval_hook",
   });
 
-  // Check local or TMS opt-out
-  let isOptedOut = Boolean(tmsShipment!.opted_out);
-  if (shipment.phoneHash) {
-    const [opted] = await deps.db
-      .select({ tenantId: optOuts.tenantId })
-      .from(optOuts)
-      .where(and(eq(optOuts.tenantId, tenant.id), eq(optOuts.phoneHash, shipment.phoneHash)))
-      .limit(1);
-    if (opted) {
-      isOptedOut = true;
-    } else if (isOptedOut) {
-      await deps.db
-        .insert(optOuts)
-        .values({ tenantId: tenant.id, phoneHash: shipment.phoneHash, createdAt: currentNow })
-        .onConflictDoNothing();
-    }
-  }
-
-  // Reuse active conversation if one exists
-  const [existingActive] = await deps.db
-    .select()
-    .from(conversations)
-    .where(
-      and(
-        eq(conversations.ndrEventId, ndrEvent.id),
-        notInArray(conversations.state, ["RESOLVED", "CLOSED", "OPTED_OUT"]),
-      ),
-    )
-    .limit(1);
-
-  if (existingActive) {
-    if (isOptedOut) {
-      return { conversation_id: existingActive.id, messages: [] };
-    }
-    const existingOutbound = await deps.db
-      .select({ body: messages.body })
-      .from(messages)
-      .where(and(eq(messages.conversationId, existingActive.id), eq(messages.direction, "outbound")))
-      .limit(1);
-    return {
-      conversation_id: existingActive.id,
-      messages: existingOutbound[0] ? [{ text: existingOutbound[0].body }] : [],
-    };
-  }
-
-  const brandConfig = await loadBrandConfig(deps.db, shipment.brand);
-  const facts = toShipmentFacts(shipment, ndrEvent);
-  const { state: initState, opener } = createInitialEngineState(facts, brandConfig);
-
-  if (isOptedOut) {
-    const [optedConv] = await deps.db
-      .insert(conversations)
-      .values({
-        tenantId: tenant.id,
-        shipmentId: shipment.id,
-        ndrEventId: ndrEvent.id,
-        channel: "eval",
-        state: "OPTED_OUT",
-        mode: "ai",
-        language: initState.language,
-        slots: initState.slots,
-        outcome: "opt_out",
-        createdAt: currentNow,
-      })
-      .returning();
-
-    return { conversation_id: optedConv!.id, messages: [] };
-  }
-
-  const reminderDueAt = new Date(currentNow.getTime() + reminderDelayMinutes * 60_000);
-  const escalateAt = new Date(currentNow.getTime() + escalateAfterMinutes * 60_000);
-
-  const [createdConv] = await deps.db
-    .insert(conversations)
-    .values({
-      tenantId: tenant.id,
-      shipmentId: shipment.id,
-      ndrEventId: ndrEvent.id,
-      channel: "eval",
-      state: initState.state,
-      mode: "ai",
-      language: initState.language,
-      slots: { ...initState.slots, last_question: initState.last_question },
-      pendingAction: initState.pending_action,
-      unclearCount: initState.unclear_count,
-      reminderDueAt,
-      escalateAt,
-      createdAt: currentNow,
-    })
-    .onConflictDoNothing()
-    .returning();
-
-  // In case two concurrent POST /api/eval/conversations raced on the partial unique index
-  if (!createdConv) {
-    const [raced] = await deps.db
-      .select()
-      .from(conversations)
-      .where(
-        and(
-          eq(conversations.ndrEventId, ndrEvent.id),
-          notInArray(conversations.state, ["RESOLVED", "CLOSED", "OPTED_OUT"]),
-        ),
-      )
-      .limit(1);
-    if (!raced) throw new Error("Failed to create or locate active conversation");
-    const firstMsg = await deps.db
-      .select({ body: messages.body })
-      .from(messages)
-      .where(and(eq(messages.conversationId, raced.id), eq(messages.direction, "outbound")))
-      .limit(1);
-    return {
-      conversation_id: raced.id,
-      messages: firstMsg[0] ? [{ text: firstMsg[0].body }] : [],
-    };
-  }
-
-  await sendOutbound(deps.db, {
+  const started = await startConversationForNdr(deps, {
     tenantId: tenant.id,
-    conversationId: createdConv.id,
-    phoneHash: shipment.phoneHash,
-    sender: "bot",
-    body: opener.text,
-    templateKey: opener.template_key,
+    shipment,
+    ndrEvent,
+    tmsOptedOut: Boolean(tmsShipment!.opted_out),
+    channel: "eval",
+    actor: "eval_hook",
+    reuseActiveOnly: true,
     now: currentNow,
   });
 
-  await deps.db
-    .insert(timelineEvents)
-    .values({
+  if (started.created && !started.optedOut) {
+    log.info("eval_conversation_started", {
       tenantId: tenant.id,
       shipmentId: shipment.id,
-      conversationId: createdConv.id,
-      type: "outreach_started",
-      actor: "eval_hook",
-      summary: `Started eval outreach (${initState.language})`,
-      dedupeKey: `outreach:${createdConv.id}`,
-      createdAt: currentNow,
-    })
-    .onConflictDoNothing({ target: timelineEvents.dedupeKey });
-
-  log.info("eval_conversation_started", {
-    tenantId: tenant.id,
-    shipmentId: shipment.id,
-    ndrEventId: ndrEvent.id,
-    conversationId: createdConv.id,
-    awb: shipment.awb,
-    ok: true,
-  });
+      ndrEventId: ndrEvent.id,
+      conversationId: started.conversationId,
+      awb: shipment.awb,
+      ok: true,
+    });
+  }
 
   return {
-    conversation_id: createdConv.id,
-    messages: [{ text: opener.text }],
+    conversation_id: started.conversationId,
+    messages: started.messages,
   };
 }
 
-function dbConvToEngineState(conv: typeof conversations.$inferSelect): EngineState {
+export function dbConvToEngineState(conv: typeof conversations.$inferSelect): EngineState {
   const slotsObj = (conv.slots ?? {}) as Record<string, unknown>;
   const {
     last_question,

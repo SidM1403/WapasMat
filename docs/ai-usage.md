@@ -92,3 +92,18 @@ Tracks AI assistance used during WapasMat development.
 - **Verification:**
   - Ran `pnpm eval -- --hybrid` (`Samples: 300/300 (100%)`, `Adversarial: 22/22 (100%)`, `False writes: 0`, `Duplicate writes: 0`, `PII leaks: 0`, `Turns needing LLM: 0.19%`, `103` in / `71` out tokens, `Rs 0.0025`).
   - Ran `pnpm typecheck`, `pnpm lint`, and `pnpm test`.
+
+
+## 2026-12-26 — Phase 6 (Sync, Webhook, Tick, STOP)
+- **Tool/Model:** Antigravity agent (Gemini)
+- **Work done:**
+  - Extended `src/tms/{schemas,client,fake}.ts` with `registerWebhook` (`POST /v1/webhooks`) and exported `getPgClient()` in `src/db/client.ts` for advisory-lock connection reservation.
+  - Added signed session + Origin helpers in `src/server/auth.ts` (`createSessionToken`, `verifySessionToken`, `getSessionFromRequest`, `isOriginAllowed`, `isBearerSecretValid`).
+  - Refactored conversation outreach creation in `src/server/orchestrator.ts` into shared `startConversationForNdr` and upgraded `upsertNdrAndShipment` to report race-free `ndrInserted` and preserve shipment updates during list syncs.
+  - Implemented `src/tms/sync.ts` (`ensurePrimaryTenant`, `syncNdrPages` keeping backfill free of outreach while auto-starting outreach for newly arrived NDRs and persisting cursor per page, `getPrimarySyncStatus`, `handleTmsWebhook`).
+  - Implemented `src/server/tick.ts` (`runTick` with Postgres advisory lock guard, 50 s budget, atomic `WHERE reminder_sent_at IS NULL` single reminders, `escalate_at` escalations, pending opt-out enforcement, operation reconciliation including verified `done` replies and 30-min escalation, and bounded sync pages).
+  - Implemented `POST /api/internal/tick`, `POST /api/webhooks/tms/[secret]`, `POST /api/sync`, `GET /api/sync/status`, secret-free `drizzle/cron.sql` (`pg_cron` + `pg_net` + Supabase Vault), and `scripts/register-webhook.ts`.
+  - Added integration tests in `tests/integration/sync-tick-webhook.test.ts`; updated `CHECKLIST.md` (`[x] P6`, `[x] F1`, `[x] F5`, `[x] F7`).
+- **Verification:**
+  - Registered TMS webhook for primary tenant (`15c775c9-1968-4024-a413-f94a4d1589dd`) against `https://wapasmat.vercel.app` (`200`, `228 ms`).
+  - Ran `pnpm typecheck`, `pnpm lint`, and `pnpm test`.

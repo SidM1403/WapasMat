@@ -15,6 +15,7 @@ import {
   TmsRateLimitError,
   type TmsRequestContext,
   type TmsShipment,
+  type TmsWebhookResponse,
   type TmsWriteResponse,
 } from "./schemas";
 
@@ -27,6 +28,7 @@ export type FakeFaultTarget =
   | "payment_mode"
   | "rto"
   | "opt_out"
+  | "webhook"
   | "any";
 
 export type FakeFault =
@@ -68,6 +70,7 @@ export class FakeTmsClient implements TmsClient {
   private pincodes = new Map<string, { valid: boolean; serviceable: boolean }>();
   private idempotencyStore = new Map<string, TmsWriteResponse>();
   private faults: FakeFault[] = [];
+  private webhooks: Array<{ tenantId: string; url: string }> = [];
   public calls: FakeCallRecord[] = [];
 
   constructor(private readonly now: () => Date = () => new Date()) {}
@@ -91,6 +94,10 @@ export class FakeTmsClient implements TmsClient {
   getStoredShipment(awb: string): TmsShipment | undefined {
     const s = this.shipments.get(awb);
     return s ? structuredClone(s) : undefined;
+  }
+
+  getRegisteredWebhooks(): Array<{ tenantId: string; url: string }> {
+    return this.webhooks.map((w) => ({ ...w }));
   }
 
   private consumeFault(op: FakeFaultTarget): FakeFault | undefined {
@@ -344,5 +351,15 @@ export class FakeTmsClient implements TmsClient {
         detail: "",
       });
     });
+  }
+
+  async registerWebhook(
+    ctx: TmsRequestContext,
+    url: string,
+  ): Promise<{ data: TmsWebhookResponse; meta: TmsCallMeta }> {
+    this.throwPreApplyFaultIfQueued("webhook");
+    this.webhooks.push({ tenantId: ctx.tenantId, url });
+    this.calls.push({ op: "webhook", outcome: "ok" });
+    return { data: { ok: true, url }, meta: this.okMeta() };
   }
 }
