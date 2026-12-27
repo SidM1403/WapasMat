@@ -1,7 +1,7 @@
 # WapasMat Evaluation Report
 
-- **Date:** 2026-12-26T14:40:55.487Z
-- **Commit:** `8685c5e`
+- **Date:** 2026-12-27T12:48:11.810Z
+- **Commit:** `442b19c`
 - **Mode:** `hybrid`
 - **Clock:** `2026-12-28T10:00:00+05:30`
 
@@ -18,9 +18,9 @@
 | Duplicate writes | 0 |
 | PII leaks | 0 |
 | Turns needing LLM | 0.19% |
-| p95 turn latency | 0.13 ms |
-| Tokens (in / out / total) | 103 / 71 / 174 |
-| Cost | Rs 0.0025 (hybrid) |
+| p95 turn latency | 0.19 ms |
+| Tokens (in / out / total) | 103 / 50 / 153 |
+| Cost | Rs 0.002 (hybrid) |
 
 ## Samples by Action
 

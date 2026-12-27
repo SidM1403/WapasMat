@@ -150,3 +150,15 @@ Tracks AI assistance used during WapasMat development.
   - Fixed RTO reason construction in `src/engine/validate.ts`, `src/engine/machine.ts`, `src/server/console-actions.ts`, and `src/components/shipment-detail-client.tsx`: stopped copying `courier_remark` or free-text PII into `POST /rto` payloads; both bot and agent RTO actions now allow only fixed customer-intent reasons (`Customer says they did not order`, `Customer refused delivery`, `Customer requested return`).
   - Added `tests/unit/customer-chat-ui.test.tsx`, `tests/integration/p8-security-hardening.test.ts`, plus RTO reason tests in `tests/unit/engine-machine.test.ts` and `tests/integration/console-api.test.ts`; updated `CHECKLIST.md` (`[x] P8`).
 - **Verification:** Ran `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm build`.
+
+## 2026-12-27 — Phase 9 (Documentation & Submission Prep)
+- **Tool/Model:** Antigravity agent (Gemini)
+- **Work done:**
+  - Wrote truthful project documentation: `README.md` (3-line summary, test login, `.env.example` setup, commands, F1–F15 truthful status marking Settings UI / Eval Report UI / Voice not built, eval numbers + templated-sample disclosure, simulated lost response disclosure), `ARCHITECTURE.md` (Mermaid diagram, all 13 Drizzle tables, invariants, shared sandbox phone opt-out trade-off), `docs/discovery.md` (kept within 2 pages), and `docs/demo.md`.
+  - Updated `CHECKLIST.md` (`[x] P9`, accurate partial status on `F12` & `F13`, `F15` not built).
+- **Verification:** Verified line/page bounds on `docs/discovery.md`, character count on 3-line summary, `pnpm eval -- --hybrid` (`442b19c`: `300/300` samples, `22/22` adversarial, `103` in / `50` out tokens), `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`, and `gitleaks` on full history and uncommitted changes.
+
+## 2026-12-26 to 27 — Planning, Guidance and Review (Claude)
+- **Tool/Model:** Claude (Claude Sonnet 5.6), claude.ai
+- **Work done:** analysed the pilot pack; wrote the build blueprint and phase prompts; gave step-by-step setup and deployment guidance; reviewed Antigravity's reports and screenshots of the live app; reviewed and edited `README.md`, `ARCHITECTURE.md`, `docs/discovery.md` and this log.
+- **Human work (Sid):** ran the phases, configured GitHub, Vercel and Supabase, and tested the live app by hand. Those screenshots surfaced the shared-phone opt-out bug and the wrong RTO reason.
